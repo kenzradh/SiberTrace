@@ -24,8 +24,8 @@ dinaikkan hanya karena kode atau tes ada.
 | P5 | Optimasi `check_duplicates()`; benchmark dedupe dan korelasi terpisah 100–100k | Teruji lokal | [PERFORMA](PERFORMA.md), `bench_korelasi.py`. 100k: dedupe 3,368 s; korelasi 6,647 s; 18.000 pasangan; RSS 776,7 MB. Analisis memakai batch 2.000; RSS termasuk seed. Bukan SLA. |
 | P6 | Pusat provider AI: kustom, katalog, impor, routing, fallback, health, budget, Playground, banding, pemisahan konfigurasi, 9Router, `secret.key`, backup | Sebagian | [AI-9ROUTER](AI-9ROUTER.md), `test_ai_provider_center.py`, `test_pipeline.py`. Mock/offline teruji; provider nyata belum. Budget per provider belum ditegakkan terpisah. |
 | P7 | Satu Operasi: Rintis + Lacak + Pantau + Impor→Saring→Sisir→Nalar+Mata+Jejak→Jaring+Bukti→Sidik→Tilik→Lapor, satu bank | Sebagian | [OPERASI](OPERASI.md), `test_mata_operasi.py`. Impor mengikuti profil (nyata vs simulasi); checkpoint bertahan saat jeda/gagal. Otomatis sampai Pantau; tahap `sidik_tilik_lapor` hanya melaporkan kesiapan. Sidik/persetujuan/kirim/laporan tetap manusia. |
-| P8 | Dokumentasi sesuai implementasi dan batas | Sebagian | README, TILIK, RINTIS, LACAK, PANTAU, OPERASI, AI-9ROUTER, STATUS-FITUR, AUDIT, HASIL, PROGRES, PERFORMA, AUTHORIZATION disinkronkan pada 2026-11-29; drift tabel otorisasi/LACAK yang ditemukan reviewer sudah diperbaiki. Verifikasi ulang reviewer berjalan. |
-| P9 | Review independen dan hasil aktual dicatat | Sebagian | RV-006 mencatat review independen commit `86cb036`: tanpa Critical/High, enam temuan Medium dan enam Low. Remediasi Medium sudah diuji; verifikasi ulang reviewer belum selesai. |
+| P8 | Dokumentasi sesuai implementasi dan batas | Terverifikasi lokal | README, TILIK, RINTIS, LACAK, PANTAU, OPERASI, AI-9ROUTER, STATUS-FITUR, AUDIT, HASIL, PROGRES, PERFORMA, AUTHORIZATION disinkronkan pada 2026-11-29; drift tabel otorisasi/LACAK yang ditemukan reviewer sudah diperbaiki. Reviewer independen memverifikasi dokumentasi pada `0d4175f`; sisa Low dicatat di residual. |
+| P9 | Review independen dan hasil aktual dicatat | Terverifikasi lokal | RV-006 mencatat review independen commit `86cb036`: tanpa Critical/High, enam Medium dan enam Low. Verifikasi ulang independen pada `0d4175f` menyatakan F1–F6 `VERIFIED`, tanpa regresi runtime baru; sisa Low (backfill izin, oracle F10, batas bind F6, F7/F9) tercatat. |
 
 ## Modul dan lapisan
 
@@ -76,7 +76,7 @@ Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 
 ## Residual yang masih terbuka
 
-1. Verifikasi ulang reviewer independen setelah remediasi Medium.
+1. Backfill `Source rintis_public` untuk instalasi yang izin setting-nya sudah ada sebelum commit remediasi (Low); admin perlu mengirim ulang `/izin`.
 2. Integrasi sumber publik Rintis dan crawling nyata; semuanya terkunci.
 3. Provider AI nyata (9Router/DeepSeek/Ollama) dan billing nyata.
 4. Budget per provider belum menjadi penegak terpisah.
@@ -88,6 +88,8 @@ Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
    (DNS-rebinding TOCTOU, Low, hanya mode nyata admin tepercaya).
 10. Klaim siklus Operasi dan `run_due` Pantau belum atomik lintas proses.
 11. Benchmark 100k diverifikasi manual; CI hanya smoke benchmark kecil.
+12. Oracle least-privilege F10 masih salinan `ROLE_PERMS`, bukan spesifikasi independen (Low).
+13. F6 mengikat seluruh ID blokir pada `IN (...)`; set blokir mendekati total dapat melewati batas parameter SQLite (Low).
 
 Tes hijau tidak menutup fitur yang sengaja terkunci. Jangan membaca dokumen ini
 sebagai izin untuk mengakses target nyata atau mengirim laporan.

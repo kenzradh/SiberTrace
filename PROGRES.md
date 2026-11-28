@@ -4,8 +4,8 @@ Pembaruan **2026-11-29**. **Belum selesai; belum competition-ready.** Suite
 snapshot ini **889 passed in 54.60s**, bukan penjumlahan tes paralel. Browser
 smoke 12 rute PASS; wheel build dan migrasi fresh ke
 `0006_tilik_official_ref_unique` lulus. Review independen commit `86cb036`
-selesai; remediasi enam Medium sudah diuji, verifikasi ulang reviewer belum.
-Detail status dan residual ada di
+selesai; verifikasi ulang independen pada `0d4175f` menyatakan F1–F6
+`VERIFIED`, tanpa regresi runtime baru. Detail status dan residual ada di
 [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
 
 ## Posisi saat ini
@@ -39,7 +39,7 @@ Detail status dan residual ada di
 
 | Scope | Acceptance tersisa |
 |---|---|
-| P9/rilis | Verifikasi ulang reviewer atas remediasi Medium; commit/push; persetujuan akhir. |
+| P9/rilis | Sisa Low (backfill izin, oracle F10, batas bind F6, F7/F9); commit/push; persetujuan akhir. |
 | Sumber nyata | Integrasi Rintis publik, crawling investigasi, izin/ketentuan. |
 | AI | Provider 9Router/DeepSeek/Ollama nyata, billing continuity, budget per provider. |
 | Tilik | Pemecahan penuh `tilik.py` menjadi paket; race multi-host/PostgreSQL. |

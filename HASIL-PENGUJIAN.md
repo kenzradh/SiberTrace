@@ -2,8 +2,9 @@
 
 Pembaruan **2026-11-29**. Semua angka di bawah berasal dari eksekusi nyata pada
 snapshot ini, bukan penjumlahan laporan agent. Review independen commit
-`86cb036` selesai: tanpa Critical/High, enam Medium dan enam Low; remediasi
-Medium sudah diuji, verifikasi ulang reviewer belum selesai.
+`86cb036` selesai: tanpa Critical/High, enam Medium dan enam Low. Verifikasi
+ulang independen pada `0d4175f` menyatakan F1–F6 `VERIFIED` tanpa regresi
+runtime baru; sisa Low dicatat di [status fitur](docs/STATUS-FITUR.md).
 
 ## Suite dan verifikasi lokal
 
@@ -108,7 +109,7 @@ file tes bukan bukti seluruh tes terbaru dijalankan tanpa hasil suite di atas.
 
 ## Residual rilis yang masih terbuka
 
-1. Verifikasi ulang reviewer independen atas remediasi Medium dan snapshot final.
+1. Sisa Low: backfill izin `rintis_public` lama, oracle F10, batas bind F6, F7/F9.
 2. Sumber publik Rintis, crawling nyata, provider AI 9Router/DeepSeek/Ollama,
    OCR, dan Netra tetap terkunci/belum diuji.
 3. Budget per provider belum ditegakkan terpisah dari anggaran global.

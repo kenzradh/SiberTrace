@@ -1,6 +1,6 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-29**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **889 passed in 54.60s** (snapshot ini); bukan penutupan seluruh scope. Status per fitur ada di [STATUS-FITUR](STATUS-FITUR.md).
+Tanggal **2026-11-29**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **889 passed in 54.60s** (snapshot ini); bukan penutupan seluruh scope. Status per fitur ada di [STATUS-FITUR](STATUS-FITUR.md). Verifikasi ulang reviewer independen pada `0d4175f` menyatakan F1–F6 `VERIFIED`; P8/P9 menjadi `Terverifikasi lokal`, sisa Low tetap dicatat.
 
 Pembaruan setelah review independen: tiga bug integrasi direproduksi dan diperbaiki
 (double-charge AI, finalisasi investigasi recovery batal, downgrade laporan terkirim).
@@ -36,7 +36,7 @@ jaringan nyata dan OCR tetap terkunci.
 | P1-BACKUP | [PR-001](../.agent/tasks/PR-001.md), [prosedur](BACKUP-RESTORE.md) | Exclusive create, penolakan DB kosong/same-path, roundtrip, ledger AI sidecar ikut backup/restore. | File parsial/crash-safety penuh dan kompatibilitas skema asing belum. |
 | P1-NALAR | [Benchmark](../sibertrace/bench.py), [skala](../sibertrace/bench_scale.py) | Rerun final: P/R/F1 1.0, FPR/FNR 0, 0,82 s, RSS 111,1 MB; skala 100–100k terukur. | Dataset tuning, bukan pristine holdout atau validasi dunia nyata; P50/P95 pipeline belum. |
 | P1-UI | [Audit modul](../AUDIT-IMPLEMENTASI.md), [Tilik](TILIK.md) | SPA inti/detail kandidat, 12 halaman termasuk Operasi/Rintis/Lacak/Pantau/Tilik/AI; 13 modul terjaga; Mata/Jaring terimplementasi. | E2E UI impor→review→ekspor penuh belum; OCR tetap terkunci. |
-| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS PASS; CI hijau 2026-11-28 (test 3.11/3.13, browser, wheel), release workflow baru teruji saat tag; versi 0.2.0. | Lock registry portable, fresh pip resolver, Python minimum, upgrade drift dan verifikasi release workflow belum. |
+| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS PASS; CI hijau 2026-11-29 commit `0d4175f` (test 3.11/3.13, browser, wheel), release workflow baru teruji saat tag; versi 0.2.0. | Lock registry portable, fresh pip resolver, Python minimum, upgrade drift dan verifikasi release workflow belum. |
 
 ## Urutan penutupan
 
