@@ -14,7 +14,7 @@
 - Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 0.2.0.
 
 ### Status validasi
-- Koordinator: **457 passed in 27.08s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
+- Koordinator: **458 passed in 27.12s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
 - [Audit](AUDIT-IMPLEMENTASI.md), [hasil](HASIL-PENGUJIAN.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md) membedakan regresi, hipotesis dan residual.
 - Review independen batch selesai dan tiga temuan integrasi diperbaiki RED/GREEN. Browser smoke, wheel smoke dan benchmark ulang tersedia.
 - Residual: strict timeout/breaker terdistribusi, heartbeat lintas host, E2E UI review/ekspor penuh, dependency lock + fresh resolver + Python minimum, continuity ledger AI saat restore, commit/push rilis. Belum competition-ready.

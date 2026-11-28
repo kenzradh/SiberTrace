@@ -1,6 +1,6 @@
 # Progres — SiberTrace v0.2
 
-Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabungan koordinator **457 passed in 27.08s**, bukan penjumlahan tes paralel. Review independen batch selesai dan tiga temuan integrasi diperbaiki dengan RED/GREEN. Heartbeat file mtime, recovery live/stale, dan claim multiproses berregresi. Browser smoke enam halaman/login/impor/DOM aman PASS. Wheel build/migrasi/seed/frontend smoke PASS. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
+Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabungan koordinator **458 passed in 27.12s**, bukan penjumlahan tes paralel. Review independen batch selesai dan tiga temuan integrasi diperbaiki dengan RED/GREEN. Heartbeat file mtime, recovery live/stale, dan claim multiproses berregresi. Browser smoke enam halaman/login/impor/DOM aman PASS. Wheel build/migrasi/seed/frontend smoke PASS. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
 
 ## Posisi saat ini
 

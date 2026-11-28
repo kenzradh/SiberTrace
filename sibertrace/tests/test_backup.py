@@ -80,6 +80,17 @@ def test_restore_without_ledger_sidecar_is_valid(tmp_path):
     assert not target.with_suffix(".ai-budget.sqlite3").exists()
 
 
+def test_restore_rejects_corrupt_ledger_sidecar(tmp_path):
+    settings = source(tmp_path)
+    _write_ledger(settings)
+    backup = backup_db(settings)
+    backup.with_suffix(".ai-budget.sqlite3").write_bytes(b"not a database")
+    target = tmp_path / "rejected.db"
+    with pytest.raises(ValueError, match="ledger"):
+        restore_db(backup, settings, str(target))
+    assert not target.exists()
+
+
 def test_restore_ledger_never_overwrites_existing_target(tmp_path):
     settings = source(tmp_path)
     _write_ledger(settings)

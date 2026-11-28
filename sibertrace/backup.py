@@ -43,6 +43,9 @@ def backup_db(settings: Settings | None = None, target: str | None = None) -> Pa
         with sidecar.open("xb"):
             pass
         _copy_sqlite(ledger, sidecar)
+        side_check = verify_db(sidecar)
+        if not side_check["ok"]:
+            raise ValueError(f"ledger AI tidak valid: {side_check['errors']}")
     check = verify_db(out)
     if not check["ok"]:
         raise ValueError(f"backup tidak valid: {check['errors']}")
@@ -73,9 +76,13 @@ def restore_db(backup: str | Path, settings: Settings | None = None,
     check = verify_db(src)
     if not check["ok"]:
         raise ValueError(f"backup tidak valid: {check['errors']}")
+    src_ledger = _budget_path(src)
+    if src_ledger.exists():
+        ledger_check = verify_db(src_ledger)
+        if not ledger_check["ok"]:
+            raise ValueError(f"ledger AI tidak valid: {ledger_check['errors']}")
     dst = Path(target) if target else Path(settings.db_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    src_ledger = _budget_path(src)
     dst_ledger = _budget_path(dst)
     # Restore only to a fresh path; replacing live DB requires manual maintenance.
     # Check both targets before writing so a ledger clash cannot leave a half restore.
