@@ -22,8 +22,10 @@ Medium sudah diuji, verifikasi ulang reviewer belum selesai.
 - **Migrasi fresh:** `alembic upgrade head` mencapai
   `0006_tilik_official_ref_unique`, **37 tabel**, termasuk 11 tabel baru
   Rintis/Lacak/Pantau/Operasi.
-- **CI GitHub Actions:** status final dicatat setelah push. Job: pytest Python
-  3.11/3.13, browser smoke, wheel. Release workflow baru berjalan saat tag.
+- **CI GitHub Actions:** commit `0d4175f` hijau
+  ([run 46186595802](https://github.com/kenzradh/SiberTrace/actions/runs/46186595802)).
+  Job: pytest Python 3.11/3.13, browser smoke, wheel. Release workflow baru
+  berjalan saat tag.
 
 ## Benchmark dedupe dan korelasi
 

@@ -99,8 +99,9 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
 Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata. Snapshot
 2026-11-29: suite **889 passed, 0 failed, 54,598 s** (Python 3.14 lokal), browser
 smoke **12 halaman PASS**, wheel build dan migrasi fresh ke
-`0006_tilik_official_ref_unique` lulus. CI GitHub Actions diverifikasi setelah
-push; release workflow baru berjalan saat tag.
+`0006_tilik_official_ref_unique` lulus. CI GitHub Actions commit `0d4175f`
+hijau ([run 46186595802](https://github.com/kenzradh/SiberTrace/actions/runs/46186595802):
+test 3.11/3.13, browser, wheel); release workflow baru berjalan saat tag.
 
 Tilik hanya memberi indikasi internal; status duplikat/verifikasi resmi tetap
 `BELUM DIKETAHUI` sampai hasil panitia diimpor melalui jalur sah. Tidak ada

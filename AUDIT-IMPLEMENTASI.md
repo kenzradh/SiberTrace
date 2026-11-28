@@ -28,7 +28,7 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 | P1-BENCH | Dedupe dan korelasi diukur terpisah 100–100k | 100k: dedupe 3,368 s; korelasi 6,647 s; 18.000 pasangan; RSS 776,7 MB; DB 81,43 MB. Lacak memakai keyset batch 2.000; RSS termasuk seed. Dataset sintetis/tuned, bukan SLA. |
 | P1-TILIK-SPLIT | Tilik tidak menjadi satu modul besar | `tilik.py`/`tilik_official.py` + modul terpisah untuk Rintis/Lacak/Pantau/Mata/Operasi. Pemecahan penuh `tilik.py` menjadi paket ditunda; alasan dan residual dicatat di [STATUS-FITUR](docs/STATUS-FITUR.md). |
 | P1-INSTALL | Dependency lock, install dan migrasi fresh/upgrade | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS tanpa source asli PASS; versi 0.2.0. Lock registry dan fresh resolver belum. |
-| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review independen commit `86cb036` selesai (RV-006): tanpa Critical/High, enam Medium dan enam Low; remediasi Medium belum diverifikasi ulang reviewer. CI GitHub Actions diverifikasi setelah push (test 3.11/3.13, browser, wheel); release workflow baru teruji saat tag. Belum competition-ready. |
+| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review independen commit `86cb036` selesai (RV-006): tanpa Critical/High, enam Medium dan enam Low; remediasi Medium belum diverifikasi ulang reviewer. CI GitHub Actions commit `0d4175f` hijau ([run 46186595802](https://github.com/kenzradh/SiberTrace/actions/runs/46186595802): test 3.11/3.13, browser, wheel); release workflow baru teruji saat tag. Belum competition-ready. |
 
 ## Pemetaan 13 modul
 
