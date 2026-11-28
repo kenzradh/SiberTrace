@@ -21,6 +21,9 @@ Tanggal **2026-11-28**. Matriks menyalin literal [ROLE_PERMS](../sibertrace/mode
 | `rekam:read` | * | Ya | Ya | Ya |
 | `settings:read` | * | Ya | Ya | Tidak |
 | `settings:write` | * | Tidak | Tidak | Tidak |
+| `tilik:read` | * | Ya | Ya | Ya |
+| `tilik:manage` | * | Tidak | Tidak | Ya |
+| `tilik:official` | * | Tidak | Tidak | Ya |
 
 ## Pemetaan endpoint
 
@@ -41,6 +44,9 @@ Sumber [api.py](../sibertrace/api.py), [deps.py](../sibertrace/deps.py), [securi
 | Audit/security events | `rekam:read` |
 | Baca settings/provider | `settings:read` |
 | Ubah settings/mode/izin/verifikasi kompetisi/enable provider | `settings:write`, saat ini admin saja |
+| Tilik: ringkasan, daftar, detail, riwayat, availability resmi | `tilik:read` |
+| Tilik: rintis, periksa, antrean, klaim, lepas, kirim, ambil cadangan | `tilik:manage` |
+| Tilik: impor hasil resmi atau panggil API resmi | `tilik:official` + gate `izin.tilik_api`/API aktif |
 
 Ekspor GET memakai `lapor:read`, **bukan** khusus operator. Reviewer tidak otomatis boleh mengelola laporan; operator tidak otomatis boleh menjalankan pipeline/mengubah jaringan. Login/logout/me memiliki logika sesi sendiri; `/healthz` dan `/api/health` publik. Static frontend bukan batas otorisasi API.
 
@@ -73,6 +79,6 @@ Pencabutan izin mengembalikan mode efektif ke simulasi. Timestamp tanpa zona mas
 
 ## Bukti dan batas
 
-[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite koordinator terbaru **467 passed in 28.97s**. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): 38 endpoint terlindungi, penolakan anonim/sesi expired/role tanpa izin. Browser smoke dan review independen batch selesai; E2E UI penuh dan proxy deployment belum. Target nyata/AI eksternal sengaja tidak diuji.
+[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite koordinator terbaru **659 passed in 33.26s** pada 2026-11-28. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): 63 endpoint terlindungi (termasuk Tilik), penolakan anonim/sesi expired/role tanpa izin. Browser smoke delapan halaman dan review independen batch selesai; E2E UI penuh dan proxy deployment belum. Target nyata/AI eksternal sengaja tidak diuji.
 
 Sesi, backup dan permission DB sensitif. Ikuti [BACKUP-RESTORE](BACKUP-RESTORE.md); jangan masukkan kredensial/DB/token/bukti privat ke arsip publik.

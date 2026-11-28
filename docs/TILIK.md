@@ -80,12 +80,17 @@ integritas bukti. Ini bukan pengiriman; pengiriman tetap aksi manual terpisah.
 
 - Klaim memakai lease 15 menit dan `UPDATE ... WHERE` bersyarat.
 - `idempotency_key` 8–64 karakter unik; pengulangan hasil yang sama
-  mengembalikan event lama.
+  mengembalikan event lama. Respons hanya menampilkan 8 karakter terakhir.
 - Indeks unik parsial `uq_tilik_successful_send` menjamin maksimal satu event
   `kirim`/`terkirim` per kandidat, termasuk bila UI/retry mencoba lagi.
 - Bukti diverifikasi ulang sebelum masuk `siap_kirim` dan sebelum mencatat hasil.
   Bukti berubah/hilang mencabut kelayakan, bukan diam-diam diloloskan.
 - Konflik klaim/status mengembalikan 409; tidak ada penimpaan diam-diam.
+- ID anggota pada respons Tilik ditampilkan sebagai rujukan pendek
+  (`anggota-xxxxxxxx`); ID mentah tetap hanya di audit Rekam.
+- Pengambilan cadangan mensyaratkan review sudah disetujui, melewati duplikat
+  internal, memakai update bersyarat, dan memasang fence klaim. Review tidak
+  pernah disetujui otomatis oleh pengambilan cadangan.
 
 ## Verifikasi resmi
 
@@ -100,6 +105,10 @@ Urutan yang didukung:
    kill switch jaringan terbuka. URL divalidasi lewat `fetch_guarded` (SSRF guard).
 
 Tanpa salah satu jalur itu, tombol API dinonaktifkan dan UI menampilkan alasannya.
+Setiap baris wajib menyebut `status_resmi` secara eksplisit; baris tanpa status
+ditolak. Hasil `belum_diketahui` tetap dicatat sebagai pemeriksaan, tetapi tidak
+menurunkan status resmi yang sudah diketahui. Saat memanggil API, URL kandidat
+dan sumber resmi dipaksa dari konfigurasi, bukan dari respons pihak ketiga.
 Data simulasi tidak boleh diimpor sebagai hasil resmi pada profil non-simulasi.
 Impor tidak mengirim kandidat pengganti secara otomatis; kandidat cadangan hanya
 disarankan.
@@ -127,16 +136,20 @@ python -m sibertrace.tilik_sim --n 120 --seed 7
 Simulator membuat DB sementara berprofil `simulasi`, menjalankan Saring,
 deduplikasi, prioritas, cadangan, klaim/kirim manual, impor resmi sintetis, dan
 percobaan kirim ganda. Tidak ada jaringan dan tidak menyentuh DB profil nyata.
-Hasil benchmark aktual dicatat di [HASIL-PENGUJIAN](../HASIL-PENGUJIAN.md).
+Dengan `--workdir`, simulator menolak direktori yang sudah berisi
+`sibertrace_*.db` agar tidak menimpa data lama. Hasil benchmark aktual dicatat di
+[HASIL-PENGUJIAN](../HASIL-PENGUJIAN.md).
 
 ## Tes
 
 `sibertrace/tests/test_tilik.py` mencakup URL/normalisasi/kompetisi, kemiripan
 konten, lintas anggota, laporan historis, bobot prioritas, klaim atomik dan
 bersamaan, idempotensi, kirim ganda, status resmi tidak diketahui, API tidak
-berizin, impor resmi, pemisahan simulasi, integritas bukti, cadangan, dan
-serialisasi. `test_tilik_sim.py` menguji simulator. Matriks otorisasi memuat
-router Tilik.
+berizin, impor resmi, penolakan status implisit, status resmi tidak diturunkan,
+cadangan yang tidak otomatis menyetujui review, ringkasan resmi eksklusif,
+pemaksaan URL/sumber API, pemisahan simulasi, integritas bukti, cadangan, dan
+serialisasi. `test_tilik_sim.py` menguji simulator termasuk penolakan workdir
+berisi DB. Matriks otorisasi memuat router Tilik.
 
 ## Sisa batas
 

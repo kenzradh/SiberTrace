@@ -1,6 +1,6 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **467 passed in 28.97s**, suite gabungan aktual; bukan penutupan seluruh scope.
+Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **659 passed in 33.26s**, suite gabungan aktual; bukan penutupan seluruh scope.
 
 Pembaruan setelah review independen: tiga bug integrasi direproduksi dan diperbaiki
 (double-charge AI, finalisasi investigasi recovery batal, downgrade laporan terkirim).
@@ -8,7 +8,7 @@ Send memakai UPDATE claim/status terfence. Matriks negatif mencakup 38 endpoint.
 Recovery berjalan tiap loop dan heartbeat file mtime mencegah job hidup direbut;
 job basi di-requeue. Klaim job dan budget diuji empat proses spawn. Cookie HTTPS
 Secure dan summary kill switch rusak punya regresi.
-Browser smoke login/enam halaman/impor/payload literal PASS; E2E UI penuh belum.
+Browser smoke login/delapan halaman/impor/payload literal PASS; E2E UI penuh belum.
 Build wheel dan smoke migrasi/seed/frontend tanpa source asli PASS; lock dan
 resolver install bersih belum. Benchmark ulang tersedia di `PERFORMA.md`.
 Ledger AI terpisah kini ikut backup/restore sebagai sidecar dengan guard no-overwrite;

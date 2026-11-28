@@ -1,9 +1,11 @@
 # Hasil Pengujian — SiberTrace v0.2
 
-Pembaruan **2026-11-28**. Eksekusi gabungan koordinator terbaru: **467 passed in 28.97s**, sandbox offline, source read-only, lingkungan allowlist. Ini hasil nyata suite saat ini, bukan penjumlahan laporan agent. Review independen batch selesai; seluruh gate rilis belum selesai.
+Pembaruan **2026-11-28**. Eksekusi gabungan koordinator terbaru: **659 passed in 33.26s**, sandbox offline, source read-only, lingkungan allowlist. Ini hasil nyata suite saat ini, bukan penjumlahan laporan agent. Review independen batch selesai; seluruh gate rilis belum selesai.
 
 Verifikasi tambahan:
-- Browser Chromium nyata, namespace jaringan offline: login cookie, enam halaman tanpa pesan gagal, impor fixture lewat fetch browser, serta rendering payload HTML literal tanpa elemen/eksekusi PASS. Runner tersimpan `sibertrace/tests/run_browser_smoke.py` dan `browser_smoke.mjs`. Node24 WebSocket/CDP dipakai tanpa dependency browser tambahan. Ini smoke, belum E2E UI impor/review/ekspor lengkap. Chromium `--no-sandbox` hanya di dalam bwrap terisolasi; run browser tidak memakai cap address-space karena kebutuhan virtual memory Chromium.
+- Tilik: 17 tes layanan + 2 tes simulator + 3 tes HTTP; total suite 659 lulus. Cakupan: URL/normalisasi/kompetisi, SimHash, lintas anggota, laporan historis, bobot prioritas, klaim atomik dan dua sesi bersamaan, idempotensi, kirim ganda, status resmi tidak diketahui, API tidak berizin, impor resmi, penolakan baris tanpa status eksplisit, status resmi yang sudah diketahui tidak diturunkan, pemisahan simulasi, pencabutan persetujuan saat bukti berubah, cadangan yang tidak otomatis menyetujui review, dan penolakan simulator menulis DB yang sudah ada.
+- Simulator Tilik offline `--n 120 --seed 7`: 162 URL diumpankan, 120 diterima, 42 ditolak Saring; verdict internal 80 unik + 40 kemiripan konten; 5 cadangan diambil; 35 kirim manual; 5 kirim ganda ditolak; 10 hasil resmi diimpor; 110 status resmi tetap belum diketahui; 3,34 s. Poin resmi tetap `None`.
+- Browser Chromium nyata, namespace jaringan offline: login cookie, delapan halaman tanpa pesan gagal, impor fixture lewat fetch browser, serta rendering payload HTML literal tanpa elemen/eksekusi PASS. Runner tersimpan `sibertrace/tests/run_browser_smoke.py` dan `browser_smoke.mjs`. Node24 WebSocket/CDP dipakai tanpa dependency browser tambahan. Ini smoke, belum E2E UI impor/review/ekspor lengkap. Chromium `--no-sandbox` hanya di dalam bwrap terisolasi; run browser tidak memakai cap address-space karena kebutuhan virtual memory Chromium.
 - Review independen menemukan double-charge AI, investigasi batal tidak final setelah recovery, dan downgrade laporan terkirim merusak ekspor. Seluruhnya direproduksi gagal sebelum fix, lalu suite lulus. Usage baru ditandai `prompt_version=v1-reserved`; usage legacy tetap diperhitungkan.
 - Versi package dan runtime konsisten `0.2.0`; regresi gagal sebelum perubahan metadata.
 - Budget: spawn empat proses, dua belas reservasi; tepat tiga reservasi 30 diterima pada cap100. Profil berbeda memiliki ledger berbeda. Ledger ikut backup/restore sebagai sidecar; bentrok target ditolak sebelum DB ditulis dan ledger korup ditolak tanpa membuat target.
@@ -36,7 +38,7 @@ RV-001 sampai RV-005 adalah review statis; angka suite historis di sana merupaka
 - [bench.py](sibertrace/bench.py), [tes benchmark](sibertrace/tests/test_benchmark.py), [PERFORMA](docs/PERFORMA.md) memakai fixture sintetis. Dataset/aturan telah dituning; bukan pristine dataset atau holdout independen.
 - Angka lama precision 0.917, recall 1.000, 0.78 s dan 108.4 MB bukan hasil final audit ini. Run final: TP11 FP0 TN10 FN0, P/R/F1 1.0, FPR/FNR 0, dedup 1, 0.62 s, RSS 104.4 MB, AI none.
 - Target nyata, crawling, AI eksternal Ollama/DeepSeek/Netra dan submit resmi sengaja tidak diuji. Fixture/mock tidak membuktikan keamanan layanan eksternal atau akurasi dunia nyata.
-- TestClient/tes fungsi bukan E2E browser. Browser smoke Chromium (login, enam halaman, impor fixture, DOM literal) PASS; E2E UI review/ekspor penuh belum.
+- TestClient/tes fungsi bukan E2E browser. Browser smoke Chromium (login, delapan halaman, impor fixture, DOM literal) PASS; E2E UI review/ekspor penuh belum.
 
 ## Residual rilis yang masih terbuka
 

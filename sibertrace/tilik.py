@@ -653,23 +653,44 @@ def record_submission(db: Session, rec: TilikRecord, user_id: int, key: str,
         TilikSubmissionEvent.id).where(TilikSubmissionEvent.idempotency_key == key))}
 
 
-def take_backup(db: Session, user_id: int, data_dir: str | None = None) -> dict:
+def take_backup(db: Session, user_id: int, data_dir: str | None = None,
+                profile: str | None = None) -> dict:
     rows = db.execute(select(TilikRecord, Candidate).join(
         Candidate, Candidate.id == TilikRecord.candidate_id).where(
             TilikRecord.status_investigasi == "kandidat_cadangan",
+            TilikRecord.status_review == "disetujui",
             TilikRecord.status_pengiriman == "belum_dikirim",
+            TilikRecord.status_duplikasi_internal.notin_(DUPLICATE_INTERNAL),
             TilikRecord.status_duplikasi_global != "duplikat",
             TilikRecord.status_verifikasi_resmi.notin_(("valid", "ditolak", "duplikat")),
         ).order_by(TilikRecord.priority_score.desc(), TilikRecord.id)).all()
     for rec, cand in rows:
+        if cand.simulasi and profile not in (None, "simulasi"):
+            continue
         check = integritas.verify_candidate(db, cand, user_id=user_id, data_dir=data_dir)
         if not check["layak"]:
             continue
-        rec.status_investigasi = "siap_dikirim"
-        rec.status_review = "disetujui"
+        now = utcnow()
+        res = db.execute(update(TilikRecord).where(
+            TilikRecord.id == rec.id,
+            TilikRecord.status_investigasi == "kandidat_cadangan",
+            TilikRecord.status_review == "disetujui",
+            TilikRecord.status_pengiriman == "belum_dikirim",
+            TilikRecord.status_duplikasi_internal.notin_(DUPLICATE_INTERNAL),
+            TilikRecord.status_duplikasi_global != "duplikat",
+            TilikRecord.status_verifikasi_resmi.notin_(("valid", "ditolak", "duplikat")),
+            or_(TilikRecord.claimed_by.is_(None), TilikRecord.claimed_until.is_(None),
+                TilikRecord.claimed_until < now),
+        ).values(status_investigasi="siap_dikirim",
+                 claimed_by=user_id, claimed_until=now + CLAIM_TTL))
+        if res.rowcount != 1:
+            db.expire(rec)
+            continue
+        db.refresh(rec)
         refresh_priority(db, rec, cand)
         audit_fn(db, "tilik", "ambil_cadangan", subjek=f"cand#{cand.id}",
-                 detail={"cadangan": True}, user_id=user_id)
+                 detail={"cadangan": True, "fence_until": rec.claimed_until.isoformat()},
+                 user_id=user_id)
         return serialize_record(db, rec)
     raise TilikError("tidak ada kandidat cadangan yang lolos pemeriksaan")
 
@@ -690,7 +711,8 @@ def lacak_riwayat(db: Session, rec: TilikRecord) -> dict:
         } for c in checks],
         "pengiriman": [{
             "aksi": e.aksi, "status": e.status, "catatan": e.catatan,
-            "idempotency_key": e.idempotency_key,
+            "user_ref": member_ref(e.user_id),
+            "idempotency_key": (e.idempotency_key or "")[-8:],
             "created_at": e.created_at.isoformat() if e.created_at else None,
         } for e in events],
         "review_sidik": [{

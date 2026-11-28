@@ -12,8 +12,8 @@ from sibertrace import tilik, tilik_official
 from sibertrace.config import Settings
 from sibertrace.db import make_engine, new_session_factory
 from sibertrace.models import (Candidate, Evidence, Investigation, Report, ReportItem,
-                               ScanResult, TilikRecord, TilikSubmissionEvent, User,
-                               utcnow)
+                               ScanResult, SystemSetting, TilikOfficialCheck,
+                               TilikRecord, TilikSubmissionEvent, User, utcnow)
 from sibertrace.rekam import enable_append_only
 from sibertrace.urls import dedupe_key, normalize_url
 
@@ -261,7 +261,11 @@ def test_integritas_bukti_dan_cadangan(env):
         tilik.record_submission(db, rec, users[1].id, "kunci-bukti-001", "terkirim")
     tilik.release_submission(db, rec, users[1].id)
     rec.status_investigasi = "kandidat_cadangan"
-    rec.status_review = "ditolak"
+    rec.status_review = "menunggu"
+    db.commit()
+    with pytest.raises(tilik.TilikError):
+        tilik.take_backup(db, users[1].id)
+    rec.status_review = "disetujui"
     db.commit()
     with pytest.raises(tilik.TilikError):
         tilik.take_backup(db, users[1].id)
@@ -269,10 +273,32 @@ def test_integritas_bukti_dan_cadangan(env):
     hasil = tilik.take_backup(db, users[1].id)
     assert hasil["candidate_id"] == cand.id
     assert hasil["status_investigasi"] == "siap_dikirim"
+    db.refresh(rec)
+    assert rec.status_review == "disetujui"
+    assert rec.claimed_by == users[1].id
     ev.konten_text = "bukti diubah"
     db.commit()
     with pytest.raises(tilik.TilikIntegrityError):
         tilik.set_queue(db, rec, "siap_kirim", users[1].id)
+
+
+def test_cadangan_melewati_duplikat_internal(env):
+    _, db, users = env
+    dup, rec = _add(db, "https://cadangan-dup.example/")
+    _valid_bukti(db, dup, users[0])
+    rec.status_investigasi = "kandidat_cadangan"
+    rec.status_review = "disetujui"
+    rec.status_duplikasi_internal = "duplikat_internal"
+    db.commit()
+    with pytest.raises(tilik.TilikError):
+        tilik.take_backup(db, users[1].id)
+    unik, rec2 = _add(db, "https://cadangan-unik.example/")
+    _valid_bukti(db, unik, users[0])
+    rec2.status_investigasi = "kandidat_cadangan"
+    rec2.status_review = "disetujui"
+    db.commit()
+    hasil = tilik.take_backup(db, users[1].id)
+    assert hasil["candidate_id"] == unik.id
 
 
 def test_serialisasi_dan_antrean(env):
@@ -307,3 +333,88 @@ def test_integritas_gagal_mencabut_persetujuan(env):
     assert db.scalar(select(Review.id).where(
         Review.candidate_id == cand.id,
         Review.alasan.contains("integritas"))) is not None
+
+
+def test_impor_wajib_status_dan_tidak_menurunkan_status_resmi(env):
+    settings, db, users = env
+    cand, rec = _add(db, "https://resmi-kenal.example/")
+    with pytest.raises(tilik_official.OfficialError):
+        tilik_official.parse_import({"format": "manual", "url": cand.url_normatif})
+    rows = tilik_official.parse_import({
+        "format": "manual", "url": cand.url_normatif, "status_resmi": "valid",
+        "status_duplikasi": "tidak_duplikat", "sumber": "panitia",
+        "external_ref": "kenal-1"})
+    tilik_official.import_rows(db, settings, rows, users[1].id)
+    db.commit()
+    unknown = tilik_official.parse_import({
+        "format": "manual", "url": cand.url_normatif,
+        "status_resmi": "belum_diketahui", "sumber": "panitia",
+        "external_ref": "kenal-2"})
+    hasil = tilik_official.import_rows(db, settings, unknown, users[1].id)
+    db.commit()
+    db.refresh(rec)
+    assert hasil["diimpor"] == 1
+    assert rec.status_verifikasi_resmi == "valid"
+    assert rec.status_duplikasi_global == "tidak_duplikat"
+
+
+def test_ringkasan_resmi_eksklusif_dan_tidak_negatif(env):
+    _, db, _ = env
+    _, rec = _add(db, "https://ringkas-a.example/")
+    rec.status_verifikasi_resmi = "valid"
+    rec.status_duplikasi_global = "duplikat"
+    db.commit()
+    _, rec2 = _add(db, "https://ringkas-b.example/")
+    rec2.status_verifikasi_resmi = "ditolak"
+    _, rec3 = _add(db, "https://ringkas-c.example/")
+    rec3.status_verifikasi_resmi = "valid"
+    rec3.status_duplikasi_global = "tidak_duplikat"
+    db.commit()
+    ringkas = tilik.pantau_ringkasan(db)
+    assert ringkas["duplikat_resmi"] == 1
+    assert ringkas["valid_resmi"] == 1
+    assert ringkas["ditolak_resmi"] == 1
+    assert ringkas["belum_diketahui_resmi"] >= 0
+    assert (ringkas["valid_resmi"] + ringkas["ditolak_resmi"]
+            + ringkas["duplikat_resmi"] + ringkas["belum_diketahui_resmi"]
+            == ringkas["total_kandidat"])
+
+
+def test_api_resmi_memaksa_url_dan_sumber(env, monkeypatch):
+    settings, db, users = env
+    cand, rec = _add(db, "https://api-a.example/", simulasi=False)
+    other, other_rec = _add(db, "https://api-b.example/", simulasi=False)
+    db.get(SystemSetting, "tilik.official_api").value = json.dumps({
+        "enabled": True, "url": "https://panitia.example/check",
+        "sumber": "panitia-api", "timeout_s": 5})
+    db.get(SystemSetting, "izin.tilik_api").value = json.dumps({
+        "allowed": True, "allowed_by": "uji", "allowed_at": "2026-01-01T00:00:00"})
+    db.commit()
+    monkeypatch.setattr("sibertrace.mode_lock.network_allowed",
+                        lambda db, profile: True)
+    dipanggil = {}
+
+    class Respons:
+        status = 200
+        content = json.dumps({"result": {
+            "url": other.url_normatif, "status_resmi": "valid",
+            "status_duplikasi": "tidak_duplikat", "sumber": "sumber-palsu",
+        }}).encode()
+
+    def fake_fetch(url, **kwargs):
+        dipanggil["url"] = url
+        return Respons()
+
+    monkeypatch.setattr("sibertrace.ssrf.fetch_guarded", fake_fetch)
+    hasil = tilik_official.check_api(
+        db, SimpleNamespace(profile="kompetisi"), rec, users[1].id)
+    db.commit()
+    db.refresh(rec)
+    db.refresh(other_rec)
+    assert rec.status_verifikasi_resmi == "valid"
+    assert other_rec.status_verifikasi_resmi == "belum_diketahui"
+    assert hasil["sumber"] == "panitia-api"
+    assert "api-a.example" in dipanggil["url"]
+    check = db.scalar(select(TilikOfficialCheck).where(
+        TilikOfficialCheck.tilik_id == rec.id))
+    assert check is not None and check.sumber == "panitia-api"

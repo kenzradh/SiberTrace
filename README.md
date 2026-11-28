@@ -10,6 +10,8 @@ website ilegal **unik, valid, ber-bukti kuat** dalam 24 jam kompetisi.
 
 - 13 modul berbahasa Indonesia: Kendali, Jelajah, Saring, Sisir, Jejak, Nalar,
   Mata, Jaring, Sidik, Bukti, Lapor, Tameng, Rekam.
+- Tilik: lapisan lintas modul untuk deduplikasi, prioritas, antrean, klaim, dan
+  verifikasi resmi kompetisi. Bukan modul utama ke-14; lihat [docs/TILIK.md](docs/TILIK.md).
 - Bahasa UI: Indonesia. ID: `sibertrace`.
 
 ## Stack
@@ -36,6 +38,7 @@ Seeder membuat akun awal, sumber, provider, pengaturan, dan dataset simulasi
 python -m pytest -q          # unit + API + pipeline; angka aktual di HASIL-PENGUJIAN.md
 python -m sibertrace.bench   # benchmark dataset sintetis
 python -m sibertrace.bench --keep  # simpan hasil ke sibertrace_data/bench/
+python -m sibertrace.tilik_sim --n 120 --seed 7  # simulator Tilik offline
 ```
 
 ## Sumber data & mode
@@ -86,5 +89,8 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
 ## Status verifikasi
 
 Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata (lihat audit).
+Tilik hanya memberi indikasi internal; status duplikat/verifikasi resmi tetap
+`BELUM DIKETAHUI` sampai hasil panitia diimpor melalui jalur sah. Tidak ada
+submit otomatis atau akses akun peserta lain.
 Belum diverifikasi: Netra Runtime (epsql/skema), Ollama (riwayat lokal),
 DeepSeek (API key), OCR Tesseract. Lihat `docs/ARSITEKTUR-AI.md`.
