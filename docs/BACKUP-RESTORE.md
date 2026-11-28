@@ -15,6 +15,12 @@ Restore memverifikasi ledger sebelum menulis, lalu memulihkannya ke samping DB t
 backup lama tanpa sidecar tetap valid. Ledger berisi pemakaian token harian, jadi
 jangan pisahkan dari backup DB.
 
+Kunci enkripsi provider AI (`secret.key`) sengaja **tidak** disertakan dalam backup
+database. Tanpa kunci itu kolom `api_key_enc` tidak dapat didekripsi dan aplikasi
+melaporkan `kunci_tidak_terbaca`; API key harus dipasang ulang lewat
+Pengaturan → AI. Bila memakai `SIBERTRACE_SECRET_KEY`, kunci hidup di environment
+dan harus dipulihkan bersama konfigurasi deployment, bukan dari backup DB.
+
 ## Verifikasi
 
 `python3 -m sibertrace.backup verify /path/backup.db`

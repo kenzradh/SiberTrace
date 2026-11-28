@@ -8,3 +8,24 @@ __pycache__/
 dist/
 build/
 .DS_Store
+
+# Artefak lokal / pekerjaan lain di workspace ini (jangan di-commit)
+0xorin.py
+ak.html
+cj.txt
+cutefish_*
+pw_*.js
+RedTeam-Tools/
+baliprov/
+bukti-vuln-*/
+esp32*/
+evillimiter-*/
+findings/
+moodle-pocs/
+docs/superpowers/
+.playwright-mcp/
+recon/
+evidence/
+resolusi-report.md
+sibertrace-audit-*.zip
+sibertrace-audit-*.zip.sha256
