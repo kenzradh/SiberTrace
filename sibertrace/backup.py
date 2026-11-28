@@ -20,11 +20,15 @@ def backup_db(settings: Settings | None = None, target: str | None = None) -> Pa
     if target:
         out = Path(target)
     else:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         out = settings.backup_dir / f"sibertrace-{settings.profile}-{stamp}.db"
     out.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(str(src)) as s, sqlite3.connect(str(out)) as d:
-        s.backup(d)
+    # Reserve exclusively: never overwrite existing backups or source DB.
+    with out.open("xb"):
+        pass
+    with sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True) as s:
+        with sqlite3.connect(str(out)) as d:
+            s.backup(d)
     check = verify_db(out)
     if not check["ok"]:
         raise ValueError(f"backup tidak valid: {check['errors']}")
@@ -36,11 +40,13 @@ def verify_db(path: str | Path) -> dict:
     if not p.exists():
         return {"ok": False, "errors": ["berkas tidak ada"]}
     try:
-        with sqlite3.connect(str(p)) as con:
+        with sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True) as con:
             res = con.execute("PRAGMA integrity_check").fetchone()
             errors = [] if res and res[0] == "ok" else [str(res)]
             tables = [r[0] for r in con.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+            if not tables:
+                errors.append("database kosong; bukan backup yang dapat dipulihkan")
         return {"ok": not errors, "errors": errors, "tabel": len(tables)}
     except sqlite3.DatabaseError as e:
         return {"ok": False, "errors": [str(e)]}
@@ -55,8 +61,12 @@ def restore_db(backup: str | Path, settings: Settings | None = None,
         raise ValueError(f"backup tidak valid: {check['errors']}")
     dst = Path(target) if target else Path(settings.db_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(str(src)) as s, sqlite3.connect(str(dst)) as d:
-        s.backup(d)
+    # Restore only to a fresh path; replacing live DB requires manual maintenance.
+    with dst.open("xb"):
+        pass
+    with sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True) as s:
+        with sqlite3.connect(str(dst)) as d:
+            s.backup(d)
     return dst
 
 
