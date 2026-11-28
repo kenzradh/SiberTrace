@@ -1,6 +1,6 @@
 # Temuan Keamanan — SiberTrace v0.2
 
-Tanggal **2026-11-28**. Audit belum ditutup. Suite gabungan koordinator terbaru **454 passed in 27.25s**, bukan hasil eksekusi dokumentasi ini. Review independen batch selesai; residual rilis tetap tercatat.
+Tanggal **2026-11-28**. Audit belum ditutup. Suite gabungan koordinator terbaru **457 passed in 27.08s**, bukan hasil eksekusi dokumentasi ini. Review independen batch selesai; residual rilis tetap tercatat.
 
 “Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
 
@@ -17,7 +17,7 @@ Tanggal **2026-11-28**. Audit belum ditutup. Suite gabungan koordinator terbaru 
 | P1 impor | Konflik injected/savepoint: [RV-005](../.agent/reviews/RV-005.md), tes pipeline/sources/API. | Regresi tersedia; bukan writer simultan. IntegrityError masih dapat salah dilabeli dedupe. |
 | P1 AI referensi | Kosong/palsu/prefix80+suffix palsu: koordinator, [tes evidence](../sibertrace/tests/test_ai_evidence.py). | Kutipan utuh/confidence menggating skor; kutipan cocok tidak membuktikan klasifikasi benar. |
 | P1 AI budget/provider | [Tes budget](../sibertrace/tests/test_ai_budget.py), [provider](../sibertrace/tests/test_ai_providers.py). | Reservasi thread+spawn, ledger per profil, double-charge fix; provider eksternal tidak diuji, continuity restore belum. |
-| P1 backup | Overwrite/DB kosong: [PR-001](../.agent/tasks/PR-001.md), RV-001, [tes backup](../sibertrace/tests/test_backup.py). | Guard terbatas diterima; file parsial saat I/O failure, kompatibilitas DB dan backup bukti tetap residual. |
+| P1 backup | Overwrite/DB kosong/ledger sidecar: [PR-001](../.agent/tasks/PR-001.md), [tes backup](../sibertrace/tests/test_backup.py). | Guard diterima; file parsial saat I/O failure, kompatibilitas DB dan backup bukti tetap residual. |
 
 ## Hipotesis review umum
 

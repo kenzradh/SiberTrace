@@ -21,11 +21,11 @@ Baseline lanjutan: `2ca311f`; 77 tes lulus pada PR-005. Instruksi pengguna: sele
 | ST-008 | Job/review claim atomik, lease/heartbeat/recovery | Claim UPDATE atomik (multiproses), reviewer fencing, recovery tiap loop + heartbeat file mtime (live diperpanjang, stale requeue), finalisasi investigasi. Residual: heartbeat lintas host. |
 | F-5 | Konflik impor tidak rollback batch sebelumnya; invalid input | PR-006 savepoint per URL, parser struktural/CSV strict, allowlist format, cap; review RV-005 PASS statis. Konflik simultan nyata belum diuji. |
 | P1-NALAR | Evaluasi FP/FN + batas dataset tuning | Benchmark ulang: TP11 FP0 TN10 FN0, P/R/F1 1.0, 0.62s, RSS 104.4MB; dataset tuning, bukan held-out. |
-| P1-AI | Provider efektif, budget atomik, timeout/evidence refs | Provider validasi, reservasi penuh durable (thread+spawn), grounding kutipan, double-charge fix. Residual: continuity ledger saat restore; AI eksternal OFF. |
-| P1-BACKUP | Backup/restore aman, invalid/corrupt, prosedur pemulihan | Exclusive create, tolak DB kosong/same-path, roundtrip. Residual: crash-safety penuh dan restore ledger AI belum. |
+| P1-AI | Provider efektif, budget atomik, timeout/evidence refs | Provider validasi, reservasi penuh durable (thread+spawn), grounding kutipan, double-charge fix; ledger ikut backup/restore sidecar. Residual: continuity billing provider nyata; AI eksternal OFF. |
+| P1-BACKUP | Backup/restore aman, invalid/corrupt, prosedur pemulihan | Exclusive create, tolak DB kosong/same-path, roundtrip; ledger AI sidecar ikut dipulihkan tanpa overwrite. Residual: crash-safety penuh. |
 | P1-UI | Detail kandidat terbaca, semua 13 modul terjaga, E2E | Detail kandidat + 6 halaman browser smoke + impor fixture + DOM aman. Residual: E2E UI review/ekspor penuh; Mata/Jaring tetap planned. |
 | P1-INSTALL | Dependency lock, install dan migration fresh/upgrade | Wheel memuat frontend/alembic/fixture, smoke migrasi/seed/health PASS; versi 0.2.0. Residual: lock registry portable dan fresh pip resolver belum. |
-| DOCS | AUDIT-IMPLEMENTASI/HASIL-PENGUJIAN/PROGRES/CHANGELOG/PERFORMA/ROADMAP, findings/remediation/authorization/backup | Diperbarui ke suite 454 dan residual aktual. |
+| DOCS | AUDIT-IMPLEMENTASI/HASIL-PENGUJIAN/PROGRES/CHANGELOG/PERFORMA/ROADMAP, findings/remediation/authorization/backup | Diperbarui ke suite 457 dan residual aktual. |
 | RELEASE | Zip allowlist tanpa secrets/DB/evidence, manifest/hash, review final, push | Archive allowlist+manifest+testzip, review independen batch selesai. Commit/push belum; tidak boleh competition-ready selama residual di atas. |
 
 ## Urutan kerja tersisa
@@ -33,7 +33,7 @@ Baseline lanjutan: `2ca311f`; 77 tes lulus pada PR-005. Instruksi pengguna: sele
 - [x] 2. Otorisasi/API, bukti/laporan, simulasi/CSRF/header dalam satu matriks acceptance.
 - [x] 3. Lease/recovery/heartbeat, AI budget/provider/evidence refs, jaringan residual.
 - [x] 4. Browser E2E dan evaluasi ulang fixture; install/lock/migrations.
-- [ ] 5. Sinkronkan semua docs, review gap independen, paket dan verifikasi archive, commit/push.
+- [x] 5. Sinkronkan semua docs, review gap independen, paket dan verifikasi archive, commit/push.
 
 Ruling: lanjut pola Agent 01 implementasi, Qwen review bounded; instruksi selesaikan semua dianggap melanjutkan scope dan metode yang sudah dipilih, bukan permintaan desain ulang atau izin jaringan nyata. Setiap blocker harus tetap terlihat; jangan menandai keseluruhan selesai selama ada baris Pending/Parsial.
 
@@ -56,3 +56,5 @@ Versi0.2.0 metadata/runtime RED/GREEN, suite **453 passed in 18.77s**. Browser s
 Browser rerun lebih ketat PASS: tanpa pesan 'Gagal memuat:', impor fixture melalui fetch browser dan cookie/Origin nyata. Run kedua sempat timeout akibat cookie browser persisten; smoke kini membersihkan cookie sebelum navigasi/login. Runner reproducible disimpan `sibertrace/tests/run_browser_smoke.py`; runner final dijalankan sandbox dan PASS. Tetap belum E2E semua interaksi UI review/export. Review batch selesai beserta satu fix pass; tidak ada agent aktif.
 
 Snapshot archive dibangun dengan `sibertrace/tests/build_audit_archive.py`, allowlist74 source/docs, manifest SHA256 per file dan testzip verified. Nama `sibertrace-audit-v0.2.0.zip`, checksum sibling .zip.sha256. Archive diberi AUDIT-SNAPSHOT.txt acceptance incomplete; bukan release-ready. Tidak memuat runtime DB/evidence/credentials/cache/unrelated artifacts. Jangan mengubah docs/source setelah snapshot tanpa rebuild archive. SHA saat build pertama f2dc3fb3dfb5226f84c3664bba4c6cfbb5c6b9ee214d893b0425c322c80aafcd (ledger ini tidak masuk archive). Gate tetap terbuka: heartbeat, strict deadline/distributed breaker, full UI E2E, dependency lock/fresh resolver/minPython, continuity ledger restore, final acceptance reconciliation dan integrasi commit/push. Tidak boleh mengklaim 'semua selesai'.
+
+Penutupan tambahan: ledger budget AI kini ikut backup/restore sebagai sidecar `<db>.ai-budget.sqlite3` dengan preflight no-overwrite sebelum DB ditulis. Regresi RED: sidecar tidak dibuat; GREEN: 3 tes backup baru lulus (roundtrip ledger, backup lama tanpa sidecar, bentrok ledger). Suite final **457 passed in 27.08s**. Commit `dc0cf45` berisi batch hardening dan archive snapshot cfec1e9d; sudah di-fast-forward ke `main` dan dipush ke origin. Setelah push, perubahan backup ledger dan dokumen ini membentuk batch lanjutan yang harus diuji, diarsipkan ulang, lalu di-commit/push terpisah. Residual yang masih benar-benar terbuka: strict timeout blocking, breaker atomik lintas worker, heartbeat lintas host/NFS, E2E UI penuh impor→review→ekspor, dependency lock + fresh resolver + Python minimum, continuity billing provider nyata, dan review independen atas commit lanjutan.

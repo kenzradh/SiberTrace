@@ -1,6 +1,6 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **454 passed in 27.25s**, suite gabungan aktual; bukan penutupan seluruh scope.
+Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **457 passed in 27.08s**, suite gabungan aktual; bukan penutupan seluruh scope.
 
 Pembaruan setelah review independen: tiga bug integrasi direproduksi dan diperbaiki
 (double-charge AI, finalisasi investigasi recovery batal, downgrade laporan terkirim).
@@ -11,7 +11,8 @@ Secure dan summary kill switch rusak punya regresi.
 Browser smoke login/enam halaman/impor/payload literal PASS; E2E UI penuh belum.
 Build wheel dan smoke migrasi/seed/frontend tanpa source asli PASS; lock dan
 resolver install bersih belum. Benchmark ulang tersedia di `PERFORMA.md`.
-Ledger AI terpisah wajib dipertahankan saat restore; restore terpadu belum ada.
+Ledger AI terpisah kini ikut backup/restore sebagai sidecar dengan guard no-overwrite;
+belum ada uji continuity billing terhadap provider nyata.
 
 | Scope | Bukti sebelum/sesudah | Perubahan tersedia | Acceptance tersisa |
 |---|---|---|---|
@@ -24,8 +25,8 @@ Ledger AI terpisah wajib dipertahankan saat restore; restore terpadu belum ada.
 | ST-007 | Tes security | Origin skema/host/port, malformed origin, header/CSP dan fix DOM inti. | E2E browser, output tidak tepercaya, cookie HTTPS dan konfigurasi proxy. |
 | ST-008 | [RV-002](../.agent/reviews/RV-002.md), [tes pipeline](../sibertrace/tests/test_pipeline.py) | UPDATE bersyarat owner/status, heartbeat file mtime, recovery tiap loop, finalisasi investigasi, reviewer fencing, claim multiproses. | Heartbeat lintas host/NFS belum; recovery memakai mtime lokal. |
 | P1-IMPORT | [RV-005](../.agent/reviews/RV-005.md) | Savepoint per URL, validasi struktur/format/batas impor. | Klasifikasi constraint failure dan writer simultan; csv.reader tidak dijamin menolak NUL. |
-| P1-AI | [Evidence](../sibertrace/tests/test_ai_evidence.py), [budget](../sibertrace/tests/test_ai_budget.py), [provider](../sibertrace/tests/test_ai_providers.py) | Kutipan utuh/confidence/guard simulasi; reservasi dan batas provider memiliki tes. | Review budget/provider/timeout gabungan dan suite final. AI eksternal tidak diuji tanpa otorisasi terpisah. |
-| P1-BACKUP | [PR-001](../.agent/tasks/PR-001.md), [prosedur](BACKUP-RESTORE.md) | Exclusive create, penolakan DB kosong/same-path, roundtrip. | File parsial, bukti terpisah, profil/skema/izin restore; bukan crash-safety penuh. |
+| P1-AI | [Evidence](../sibertrace/tests/test_ai_evidence.py), [budget](../sibertrace/tests/test_ai_budget.py), [provider](../sibertrace/tests/test_ai_providers.py) | Kutipan utuh/confidence/guard simulasi; reservasi penuh, batas provider dan ledger per profil; ledger ikut backup/restore. | Billing provider nyata tidak diuji; continuity hanya sebatas file ledger. |
+| P1-BACKUP | [PR-001](../.agent/tasks/PR-001.md), [prosedur](BACKUP-RESTORE.md) | Exclusive create, penolakan DB kosong/same-path, roundtrip, ledger AI sidecar ikut backup/restore. | File parsial/crash-safety penuh dan kompatibilitas skema asing belum. |
 | P1-NALAR | [Benchmark](../sibertrace/bench.py) | Evaluasi fixture sintetis/deterministik. | Rerun final, FP/FN dan batas tuning; bukan pristine holdout atau validasi dunia nyata. |
 | P1-UI | [Audit modul](../AUDIT-IMPLEMENTASI.md) | SPA inti/detail kandidat; 13 modul terjaga. | E2E reproducible; Mata/Jaring tetap direncanakan, tidak dihitung selesai. |
 | P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS PASS; versi 0.2.0. | Lock registry portable, fresh pip resolver, Python minimum dan upgrade drift belum. |

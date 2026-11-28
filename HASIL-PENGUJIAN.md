@@ -1,12 +1,12 @@
 # Hasil Pengujian — SiberTrace v0.2
 
-Pembaruan **2026-11-28**. Eksekusi gabungan koordinator terbaru: **454 passed in 27.25s**, sandbox offline, source read-only, lingkungan allowlist. Ini hasil nyata suite saat ini, bukan penjumlahan laporan agent. Review independen batch selesai; seluruh gate rilis belum selesai.
+Pembaruan **2026-11-28**. Eksekusi gabungan koordinator terbaru: **457 passed in 27.08s**, sandbox offline, source read-only, lingkungan allowlist. Ini hasil nyata suite saat ini, bukan penjumlahan laporan agent. Review independen batch selesai; seluruh gate rilis belum selesai.
 
 Verifikasi tambahan:
 - Browser Chromium nyata, namespace jaringan offline: login cookie, enam halaman tanpa pesan gagal, impor fixture lewat fetch browser, serta rendering payload HTML literal tanpa elemen/eksekusi PASS. Runner tersimpan `sibertrace/tests/run_browser_smoke.py` dan `browser_smoke.mjs`. Node24 WebSocket/CDP dipakai tanpa dependency browser tambahan. Ini smoke, belum E2E UI impor/review/ekspor lengkap. Chromium `--no-sandbox` hanya di dalam bwrap terisolasi; run browser tidak memakai cap address-space karena kebutuhan virtual memory Chromium.
 - Review independen menemukan double-charge AI, investigasi batal tidak final setelah recovery, dan downgrade laporan terkirim merusak ekspor. Seluruhnya direproduksi gagal sebelum fix, lalu suite lulus. Usage baru ditandai `prompt_version=v1-reserved`; usage legacy tetap diperhitungkan.
 - Versi package dan runtime konsisten `0.2.0`; regresi gagal sebelum perubahan metadata.
-- Budget: spawn empat proses, dua belas reservasi; tepat tiga reservasi 30 diterima pada cap100. Profil berbeda memiliki ledger berbeda.
+- Budget: spawn empat proses, dua belas reservasi; tepat tiga reservasi 30 diterima pada cap100. Profil berbeda memiliki ledger berbeda. Ledger ikut backup/restore sebagai sidecar dan bentrok target ditolak sebelum DB ditulis.
 - Fencing kirim: expiry berubah setelah validasi direproduksi HTTP200 sebelum fix, kini409 tanpa perubahan kandidat/kirim.
 - Resource ledger: koneksi SQLite sebelumnya tetap terbuka setelah reservasi; regresi gagal sebelum `contextlib.closing`, kini lulus.
 - Packaging: regresi aset runtime gagal dahulu; wheel kini memuat frontend dan `alembic.ini`. Build offline dan smoke dari wheel tanpa bind source asli: migrasi/seed, health, HTML/JS PASS. Belum bukti pip resolver/install dependency bersih.
@@ -44,7 +44,7 @@ RV-001 sampai RV-005 adalah review statis; angka suite historis di sana merupaka
 2. Heartbeat lintas host/NFS (saat ini mtime lokal).
 3. E2E UI penuh impor→review→ekspor.
 4. Dependency lock registry, fresh pip resolver, Python minimum dan upgrade drift.
-5. Continuity ledger budget AI saat restore.
+5. Continuity billing ledger AI pada provider nyata (file ledger sudah ikut backup/restore).
 6. Commit/push dan persetujuan rilis akhir.
 
 Tes hijau tidak menutup acceptance yang belum diimplementasi. Lihat [audit](AUDIT-IMPLEMENTASI.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md).

@@ -53,3 +53,41 @@ def test_backup_same_path_rejected(tmp_path):
     settings = source(tmp_path)
     with pytest.raises(FileExistsError):
         backup_db(settings, str(settings.db_path))
+
+
+def _write_ledger(settings, charged=70):
+    ledger = settings.db_path.with_suffix(".ai-budget.sqlite3")
+    with sqlite3.connect(ledger) as db:
+        db.execute("CREATE TABLE daily_budget "
+                   "(day TEXT PRIMARY KEY, charged INTEGER NOT NULL)")
+        db.execute("INSERT INTO daily_budget VALUES ('2026-11-28', ?)", (charged,))
+    return ledger
+
+
+def test_backup_and_restore_carry_ai_budget_ledger(tmp_path):
+    settings = source(tmp_path)
+    _write_ledger(settings)
+    backup = backup_db(settings)
+    assert backup.with_suffix(".ai-budget.sqlite3").exists()
+    target = restore_db(backup, settings, str(tmp_path / "restored.db"))
+    with sqlite3.connect(target.with_suffix(".ai-budget.sqlite3")) as db:
+        assert db.execute("SELECT charged FROM daily_budget").fetchone() == (70,)
+
+
+def test_restore_without_ledger_sidecar_is_valid(tmp_path):
+    settings = source(tmp_path)
+    target = restore_db(backup_db(settings), settings, str(tmp_path / "legacy.db"))
+    assert not target.with_suffix(".ai-budget.sqlite3").exists()
+
+
+def test_restore_ledger_never_overwrites_existing_target(tmp_path):
+    settings = source(tmp_path)
+    _write_ledger(settings)
+    backup = backup_db(settings)
+    target = tmp_path / "existing.db"
+    target.write_bytes(b"preserve")
+    target.with_suffix(".ai-budget.sqlite3").write_bytes(b"ledger-preserve")
+    with pytest.raises(FileExistsError):
+        restore_db(backup, settings, str(target))
+    assert target.read_bytes() == b"preserve"
+    assert target.with_suffix(".ai-budget.sqlite3").read_bytes() == b"ledger-preserve"

@@ -1,6 +1,6 @@
 # Audit Implementasi SiberTrace — v0.2
 
-Pembaruan **2026-11-28**. **Audit dan rilis belum selesai.** Suite gabungan koordinator terbaru: **454 passed in 27.25s** (run aktual, bukan penjumlahan). Review independen batch selesai; residual rilis masih tercatat. Tugas dokumentasi ini tidak menjalankan tes, aplikasi, Git, jaringan atau AI.
+Pembaruan **2026-11-28**. **Audit dan rilis belum selesai.** Suite gabungan koordinator terbaru: **457 passed in 27.08s** (run aktual, bukan penjumlahan). Review independen batch selesai; residual rilis masih tercatat. Tugas dokumentasi ini tidak menjalankan tes, aplikasi, Git, jaringan atau AI.
 
 Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebuild. Workspace merupakan repositori Git; status commit/diff tidak diperiksa di sini. Klaim lama “bukan repositori git”, “26 tes final” dan “semua P0 selesai” dicabut.
 
@@ -19,7 +19,7 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 | P1-IMPORT | Konflik impor mempertahankan baris sebelumnya; input invalid | Savepoint per URL, parser struktural/CSV strict, allowlist format, cap; RV-005 PASS statis. Writer simultan nyata belum diuji. |
 | P1-NALAR | Evaluasi FP/FN dan batas dataset tuning | Rerun offline: TP11 FP0 TN10 FN0, P/R/F1 1.0, 0.62s, RSS 104.4MB. Dataset tuning, bukan pristine holdout. |
 | P1-AI | Provider efektif, budget atomik, timeout, evidence refs | Validasi provider, reservasi penuh durable (thread+spawn), grounding kutipan, double-charge fix. Residual: continuity ledger restore; AI eksternal OFF. |
-| P1-BACKUP | Backup/restore aman, invalid/corrupt, prosedur pemulihan | PR-001, tolak overwrite/DB kosong, roundtrip. Bukan crash-safety penuh atau restore ledger AI. |
+| P1-BACKUP | Backup/restore aman, invalid/corrupt, prosedur pemulihan | PR-001, tolak overwrite/DB kosong, roundtrip, sidecar ledger AI ikut dipulihkan tanpa overwrite. Bukan crash-safety penuh. |
 | P1-UI | Detail kandidat terbaca, 13 modul terjaga, E2E | Detail kandidat, 6 halaman, login, impor dan DOM aman lulus browser smoke. E2E UI review/ekspor penuh belum; Mata/Jaring tetap rencana. |
 | P1-INSTALL | Dependency lock, install dan migrasi fresh/upgrade | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS tanpa source asli PASS; versi 0.2.0. Lock registry dan fresh resolver belum. |
 | RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch selesai, archive 74 file + manifest + testzip. Commit/push belum; belum competition-ready. |

@@ -73,6 +73,6 @@ Pencabutan izin mengembalikan mode efektif ke simulasi. Timestamp tanpa zona mas
 
 ## Bukti dan batas
 
-[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite koordinator terbaru **454 passed in 27.25s**. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): 38 endpoint terlindungi, penolakan anonim/sesi expired/role tanpa izin. Browser smoke dan review independen batch selesai; E2E UI penuh dan proxy deployment belum. Target nyata/AI eksternal sengaja tidak diuji.
+[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite koordinator terbaru **457 passed in 27.08s**. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): 38 endpoint terlindungi, penolakan anonim/sesi expired/role tanpa izin. Browser smoke dan review independen batch selesai; E2E UI penuh dan proxy deployment belum. Target nyata/AI eksternal sengaja tidak diuji.
 
 Sesi, backup dan permission DB sensitif. Ikuti [BACKUP-RESTORE](BACKUP-RESTORE.md); jangan masukkan kredensial/DB/token/bukti privat ke arsip publik.

@@ -12,6 +12,16 @@ from pathlib import Path
 from .config import Settings
 
 
+def _budget_path(db_path: Path) -> Path:
+    return db_path.with_suffix(".ai-budget.sqlite3")
+
+
+def _copy_sqlite(src: Path, dst: Path) -> None:
+    with sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True) as s:
+        with sqlite3.connect(str(dst)) as d:
+            s.backup(d)
+
+
 def backup_db(settings: Settings | None = None, target: str | None = None) -> Path:
     settings = settings or Settings()
     src = Path(settings.db_path)
@@ -23,12 +33,16 @@ def backup_db(settings: Settings | None = None, target: str | None = None) -> Pa
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         out = settings.backup_dir / f"sibertrace-{settings.profile}-{stamp}.db"
     out.parent.mkdir(parents=True, exist_ok=True)
+    ledger = _budget_path(src)
+    sidecar = _budget_path(out)
     # Reserve exclusively: never overwrite existing backups or source DB.
     with out.open("xb"):
         pass
-    with sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True) as s:
-        with sqlite3.connect(str(out)) as d:
-            s.backup(d)
+    _copy_sqlite(src, out)
+    if ledger.exists():
+        with sidecar.open("xb"):
+            pass
+        _copy_sqlite(ledger, sidecar)
     check = verify_db(out)
     if not check["ok"]:
         raise ValueError(f"backup tidak valid: {check['errors']}")
@@ -61,12 +75,19 @@ def restore_db(backup: str | Path, settings: Settings | None = None,
         raise ValueError(f"backup tidak valid: {check['errors']}")
     dst = Path(target) if target else Path(settings.db_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
+    src_ledger = _budget_path(src)
+    dst_ledger = _budget_path(dst)
     # Restore only to a fresh path; replacing live DB requires manual maintenance.
+    # Check both targets before writing so a ledger clash cannot leave a half restore.
+    if dst_ledger.exists() and src_ledger.exists():
+        raise FileExistsError(f"target ledger sudah ada: {dst_ledger}")
     with dst.open("xb"):
         pass
-    with sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True) as s:
-        with sqlite3.connect(str(dst)) as d:
-            s.backup(d)
+    _copy_sqlite(src, dst)
+    if src_ledger.exists():
+        with dst_ledger.open("xb"):
+            pass
+        _copy_sqlite(src_ledger, dst_ledger)
     return dst
 
 

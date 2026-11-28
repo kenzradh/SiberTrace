@@ -8,6 +8,11 @@ Default tetap profil simulasi. Backup berisi data sensitif termasuk hash passwor
 
 Memakai API online SQLite, koneksi sumber read-only, nama timestamp mikrodetik. Target existing ditolak secara eksklusif; tidak ditimpa. Verifikasi `PRAGMA integrity_check` dan keberadaan tabel; ini bukan pembuktian integritas bukti atau kompatibilitas skema SiberTrace.
 
+Bila ledger budget AI (`<db>.ai-budget.sqlite3`) ada, backup menyalinnya sebagai sidecar
+`<backup>.ai-budget.sqlite3` dengan guard eksklusif yang sama. Restore memulihkan
+sidecar tersebut ke samping DB target; backup lama tanpa sidecar tetap valid.
+Ledger berisi pemakaian token harian, jadi jangan pisahkan dari backup DB.
+
 ## Verifikasi
 
 `python3 -m sibertrace.backup verify /path/backup.db`
@@ -27,10 +32,13 @@ restore_db('/path/backup.db', target='/path/restored.db')
 
 4. Periksa data, versi migrasi, profil, izin filesystem, dan hash bukti sebelum mengganti konfigurasi operasional.
 
-Restore tidak menimpa target existing, termasuk sumber sendiri. CLI `restore <backup>` hanya berhasil bila path DB profil belum ada. Tidak ada penghapusan otomatis file lama.
+Restore tidak menimpa target existing, termasuk sumber sendiri dan ledger AI sidecar.
+CLI `restore <backup>` hanya berhasil bila path DB profil belum ada. Tidak ada
+penghapusan otomatis file lama. Bentrok ledger dicek sebelum DB ditulis agar
+restore tidak berhenti setengah jalan.
 
-## Bukti pengujian PR-001
+## Bukti pengujian
 
-Sebelum: 3 tes gagal (overwrite guard backup/restore dan penerimaan DB kosong), 1 roundtrip lulus. Tes same-path sengaja tidak dijalankan sebelum guard karena berisiko hang.
-Sesudah: seluruh 5 tes `sibertrace/tests/test_backup.py` lulus; seluruh suite 31 tes lulus pada putaran ini.
+Sebelum: 3 tes gagal (overwrite guard backup/restore dan penerimaan DB kosong), 1 roundtrip lulus. Ledger AI sidecar belum ikut backup/restore.
+Sesudah: 8 tes `sibertrace/tests/test_backup.py` lulus, termasuk roundtrip ledger, backup lama tanpa sidecar, dan bentrok ledger tanpa overwrite. Seluruh suite tercatat di `HASIL-PENGUJIAN.md`.
 Residual: backup bukan arsip bukti; crash/I/O failure dapat meninggalkan target parsial. Jangan pakai file hasil gagal tanpa verifikasi. Tidak ada jaminan bahwa database non-SiberTrace bertabel akan ditolak.

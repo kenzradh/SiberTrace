@@ -10,11 +10,11 @@
 - Savepoint impor per URL dan parser/input validation; konflik injected bukan bukti writer simultan.
 - Simulasi memblokir konstruksi provider AI jaringan; skor AI mensyaratkan kutipan utuh cocok dan confidence valid; reservasi budget penuh durable per profil dan double-charge usage baru diperbaiki.
 - CSRF membandingkan skema/host/port; cookie Secure saat HTTPS; matriks role mengikuti permission literal.
-- Backup/restore menolak overwrite/DB kosong; [prosedur](docs/BACKUP-RESTORE.md) tetap berlaku.
+- Backup/restore menolak overwrite/DB kosong, dan ledger budget AI dipulihkan sebagai sidecar; [prosedur](docs/BACKUP-RESTORE.md) tetap berlaku.
 - Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 0.2.0.
 
 ### Status validasi
-- Koordinator: **454 passed in 27.25s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
+- Koordinator: **457 passed in 27.08s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
 - [Audit](AUDIT-IMPLEMENTASI.md), [hasil](HASIL-PENGUJIAN.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md) membedakan regresi, hipotesis dan residual.
 - Review independen batch selesai dan tiga temuan integrasi diperbaiki RED/GREEN. Browser smoke, wheel smoke dan benchmark ulang tersedia.
 - Residual: strict timeout/breaker terdistribusi, heartbeat lintas host, E2E UI review/ekspor penuh, dependency lock + fresh resolver + Python minimum, continuity ledger AI saat restore, commit/push rilis. Belum competition-ready.
