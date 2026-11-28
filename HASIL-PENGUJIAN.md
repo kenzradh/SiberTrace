@@ -1,7 +1,7 @@
 # Hasil Pengujian — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. Suite gabungan Phase 1 + snapshot Rintis/Lacak/Pantau/Operasi:
-**908 passed in 56.31s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
+**908 passed in 56.16s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
 Review independen snapshot Rintis/Lacak/Pantau/Operasi belum dijalankan. Semua angka berasal
 dari eksekusi nyata; gate rilis penuh belum selesai.
 
@@ -43,6 +43,18 @@ dari eksekusi nyata; gate rilis penuh belum selesai.
   secara atomik sebelum memeriksa; verdict Lacak yang berubah mereset review manusia dan
   menulis audit tanpa menyentuh review saat verdict tetap. Empat tes regresi baru lulus.
 
+## Verifikasi Phase 3
+
+- Dedupe Tilik diprofilkan dan dioptimasi: query proyeksi kolom menggantikan
+  pemuatan dua entitas ORM per rekaman. Benchmark 100k pada mesin yang sama:
+  dedupe 3,327 s → 0,296 s; korelasi 6,696 s → 6,615 s (tidak berubah berarti).
+  Run tabel lengkap 100–100k tercatat di [PERFORMA](docs/PERFORMA.md).
+- Profiling 10k menunjukkan korelasi `_matches`/`levenshtein` dan seed DB
+  sebagai biaya utama, bukan dedupe; Rust belum dijustifikasi.
+- Frontend dipecah: `frontend/app.js` 1.360 → 1.016 baris, halaman operasi
+  dipindah ke `frontend/pages-ops.js` (344 baris). Browser smoke 12 rute dan
+  E2E impor→investigasi→review→ekspor tetap PASS.
+
 ## Verifikasi pendukung
 
 - Tilik: layanan, simulator offline, dan HTTP. Cakupan: URL/normalisasi/kompetisi, SimHash,
@@ -69,7 +81,7 @@ dari eksekusi nyata; gate rilis penuh belum selesai.
 - Benchmark korelasi terpisah dari dedupe tercatat di [PERFORMA](docs/PERFORMA.md); angka
   100k berasal dari snapshot Rintis/Lacak dan belum diukur ulang pada tree gabungan.
 - Startup dingin/panas (3 run, median): 1,62 s/118,0 MB dan 0,78 s/114,3 MB.
-- Arsip audit `dist/sibertrace-audit-v0.2.0.zip`: 115 source/dokumen, 117 entri
+- Arsip audit `dist/sibertrace-audit-v0.2.0.zip`: 116 source/dokumen, 117 entri
   termasuk manifest dan penanda snapshot; manifest SHA256 per file dan `testzip`
   terverifikasi; pemindaian pola kredensial tidak menemukan kecocokan.
 - Migrasi fresh, wheel, dan smoke browser dijalankan ulang pada CI commit final;

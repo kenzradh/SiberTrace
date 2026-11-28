@@ -188,10 +188,11 @@ def rintis_sync(db: Session, user_id: int | None = None) -> int:
     return len(missing)
 
 
-def _add_id(rows: list[dict], cand: Candidate, alasan: str) -> None:
-    if all(row["candidate_id"] != cand.id for row in rows):
-        rows.append({"candidate_id": cand.id, "url": cand.url_normatif,
-                     "host": cand.host, "alasan": alasan})
+def _add_id(rows: list[dict], candidate_id: int, url: str, host: str,
+            alasan: str) -> None:
+    if all(row["candidate_id"] != candidate_id for row in rows):
+        rows.append({"candidate_id": candidate_id, "url": url,
+                     "host": host, "alasan": alasan})
 
 
 def check_duplicates(db: Session, cand: Candidate, user_id: int | None = None) -> dict:
@@ -213,30 +214,48 @@ def check_duplicates(db: Session, cand: Candidate, user_id: int | None = None) -
             Candidate.dedupe_key == self_key))).all()
     for other in others:
         if other.url_asli == cand.url_asli:
-            _add_id(exact, other, "URL persis sama")
+            _add_id(exact, other.id, other.url_normatif, other.host,
+                    "URL persis sama")
         if self_norm and other.url_normatif == self_norm:
-            _add_id(normalized, other, "URL setelah normalisasi sama")
+            _add_id(normalized, other.id, other.url_normatif, other.host,
+                    "URL setelah normalisasi sama")
         if self_key and other.dedupe_key == self_key:
-            _add_id(competition, other, "kunci deduplikasi aturan kompetisi sama")
+            _add_id(competition, other.id, other.url_normatif, other.host,
+                    "kunci deduplikasi aturan kompetisi sama")
 
     self_text = _latest_text(db, cand)
     self_fp = rec.content_fingerprint or content_fingerprint(self_text)
     if self_fp:
         rec.content_fingerprint = self_fp
+    self_bits = int(self_fp, 16) if self_fp else None
     title_matches: list[dict] = []
-    for other_rec, other in db.execute(
-            select(TilikRecord, Candidate).join(Candidate, Candidate.id == TilikRecord.candidate_id)
+    # Proyeksi kolom: hindari memuat dua entitas ORM untuk setiap rekaman.
+    for rec_id, cid, other_fp, title_hash, url, host in db.execute(
+            select(TilikRecord.id, TilikRecord.candidate_id,
+                   TilikRecord.content_fingerprint, Candidate.title_hash,
+                   Candidate.url_normatif, Candidate.host)
+            .join(Candidate, Candidate.id == TilikRecord.candidate_id)
             .where(TilikRecord.id != rec.id).order_by(TilikRecord.id)).all():
-        other_fp = other_rec.content_fingerprint
         if not other_fp:
-            other_text = _latest_text(db, other)
+            other = db.get(Candidate, cid)
+            other_text = _latest_text(db, other) if other is not None else ""
             if other_text:
                 other_fp = content_fingerprint(other_text)
-                other_rec.content_fingerprint = other_fp
-        if self_fp and other_fp and fingerprint_distance(self_fp, other_fp) <= 10:
-            _add_id(content, other, "kemiripan konten (SimHash)")
-        elif cand.title_hash and other.title_hash == cand.title_hash:
-            _add_id(title_matches, other, "judul ternormalisasi sama")
+                other_rec = db.get(TilikRecord, rec_id)
+                if other_rec is not None:
+                    other_rec.content_fingerprint = other_fp
+        if self_bits is not None and other_fp:
+            try:
+                distance = (int(other_fp, 16) ^ self_bits).bit_count()
+            except (TypeError, ValueError):
+                distance = 64
+            if distance <= 10:
+                _add_id(content, cid, url, host,
+                        "kemiripan konten (SimHash)")
+                continue
+        if cand.title_hash and title_hash == cand.title_hash:
+            _add_id(title_matches, cid, url, host,
+                    "judul ternormalisasi sama")
 
     ids = {cand.id, *(row["candidate_id"] for row in exact + normalized + competition + content + title_matches)}
     reports: list[dict] = []

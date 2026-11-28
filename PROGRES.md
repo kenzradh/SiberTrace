@@ -1,7 +1,7 @@
 # Progres — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite
-gabungan **908 passed in 56.31s** (Python 3.14 lokal), bukan penjumlahan tes
+gabungan **908 passed in 56.16s** (Python 3.14 lokal), bukan penjumlahan tes
 paralel. CI hijau `47b81f2` (run `46177682405`). Browser E2E Chromium offline
 impor→investigasi→review→ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
 ke `0006_tilik_official_ref_unique` terverifikasi 37 tabel. Review independen
@@ -18,6 +18,11 @@ residual ada di [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
   publik tetap terkunci sampai izin/lisensi diverifikasi.
 - Lacak memisahkan relationship/risk/evidence score dan menampilkan Jaring hanya
   untuk relasi yang didukung sinyal.
+- Dedupe Tilik 100k turun 3,327 s → 0,296 s lewat proyeksi kolom; korelasi
+  tetap 6,6 s. Profiling menempatkan `_matches`/`levenshtein` dan seed DB
+  sebagai biaya utama, bukan dedupe.
+- `frontend/app.js` dipecah ke `pages-ops.js` untuk halaman Rintis/Lacak/Pantau/
+  Operasi; smoke browser dan E2E tetap lulus.
 - Pantau mengelola kasus/watchlist/status/notifikasi/audit; pemeriksaan dipicu
   eksplisit atau siklus Operasi, bukan scheduler latar mandiri.
 - Operasi menjalankan satu bank kandidat dari Rintis sampai Pantau, lalu
@@ -28,9 +33,9 @@ residual ada di [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
   Playground, bandingkan, dan estimasi biaya. 9Router/DeepSeek/Ollama nyata
   belum diuji; budget per provider belum ditegakkan terpisah.
 - Tilik tetap lapisan dedup/prioritas/antrean/pengiriman manual. Dedupe memakai
-  query terindeks; sidik konten disimpan setelah Sisir.
-- Benchmark 100k: dedupe 3,461 s, korelasi 6,984 s, 18.000 pasangan, RSS peak
-  776,8 MB, DB 81,43 MB. Dataset sintetis/tuned, bukan SLA.
+  query terindeks + proyeksi kolom; sidik konten disimpan setelah Sisir.
+- Benchmark 100k: dedupe 0,300 s (sebelum 3,327 s), korelasi 6,695 s, 18.000
+  pasangan, RSS peak 776,9 MB, DB 81,43 MB. Dataset sintetis/tuned, bukan SLA.
 - Ringkasan Kendali diagregasi SQL (121,6 ms pada 100k kandidat, run
   2026-11-28).
 
