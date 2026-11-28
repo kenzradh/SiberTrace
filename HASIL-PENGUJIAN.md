@@ -1,6 +1,6 @@
 # Hasil Pengujian — SiberTrace v0.2
 
-Pembaruan **2026-11-28**. Eksekusi gabungan koordinator terbaru: **659 passed in 35.72s**, sandbox offline, source read-only, lingkungan allowlist. Ini hasil nyata suite saat ini, bukan penjumlahan laporan agent. Review independen batch selesai; seluruh gate rilis belum selesai.
+Pembaruan **2026-11-28**. Eksekusi gabungan koordinator terbaru: **659 passed in 36.18s**, sandbox offline, source read-only, lingkungan allowlist. Ini hasil nyata suite saat ini, bukan penjumlahan laporan agent. Review independen batch selesai; seluruh gate rilis belum selesai.
 
 Verifikasi tambahan:
 - Tilik: 17 tes layanan + 2 tes simulator + 3 tes HTTP; total suite 659 lulus. Cakupan: URL/normalisasi/kompetisi, SimHash, lintas anggota, laporan historis, bobot prioritas, klaim atomik dan dua sesi bersamaan, idempotensi, kirim ganda, status resmi tidak diketahui, API tidak berizin, impor resmi, penolakan baris tanpa status eksplisit, status resmi yang sudah diketahui tidak diturunkan, pemisahan simulasi, pencabutan persetujuan saat bukti berubah, cadangan yang tidak otomatis menyetujui review, dan penolakan simulator menulis DB yang sudah ada.
@@ -12,7 +12,11 @@ Verifikasi tambahan:
 - Fencing kirim: expiry berubah setelah validasi direproduksi HTTP200 sebelum fix, kini409 tanpa perubahan kandidat/kirim.
 - Resource ledger: koneksi SQLite sebelumnya tetap terbuka setelah reservasi; regresi gagal sebelum `contextlib.closing`, kini lulus.
 - Packaging: regresi aset runtime gagal dahulu; wheel kini memuat frontend dan `alembic.ini`. Build offline dan smoke dari wheel tanpa bind source asli: migrasi/seed, health, HTML/JS PASS. Belum bukti pip resolver/install dependency bersih.
-- Benchmark ulang offline: TP11 FP0 TN10 FN0, precision/recall/F1=1.0, FPR/FNR=0; dedup1, rerun konsisten; 0.62s, RSS104.4MB, AI none. Batas dataset tuning tetap berlaku.
+- Benchmark ulang offline: TP11 FP0 TN10 FN0, precision/recall/F1=1.0, FPR/FNR=0; dedup1, rerun konsisten; 0.82s, RSS111.1MB, AI none. Batas dataset tuning tetap berlaku.
+- AI provider center: 20 fungsi tes / 34 item lulus offline. CRUD provider OpenAI-compatible dan DeepSeek, kunci terenkripsi Fernet terpisah dari DB, katalog mock saat egress tertutup, impor model idempoten, model aktif tanpa restart, status nonaktif dihormati, fallback deterministik, serta test koneksi/discovery 401/403/404/429/timeout teredaksi. Kunci tersimpan yang tidak terbaca menghasilkan `kunci_tidak_terbaca`, bukan 500. Provider nyata (9Router/DeepSeek) tidak diuji tanpa kredensial/izin.
+- Skala impor/API 100–100k kandidat (`python -m sibertrace.bench_scale`, proses terpisah per ukuran): impor 0,16/1,75/17,17/168,12 s; impor ulang 0,02/0,16/1,65/16,65 s; DB 0,50/1,64/11,53/112,78 MB; RSS peak 108,4/110,3/111,4/120,5 MB; `/api/kendali/summary` 9,6/10,3/20,4/121,6 ms; halaman kandidat 4,3/4,0/3,7/3,5 ms. Ringkasan Kendali diagregasi SQL; sebelum perbaikan 16.734 ms pada 100k.
+- Startup dingin/panas (3 run, median): 1,62 s/118,0 MB dan 0,78 s/114,3 MB.
+- CI dan release workflow ditambahkan tetapi belum diverifikasi di GitHub Actions; install bersih dan dependency lock tetap residual.
 
 ## Bukti sebelum/sesudah
 
@@ -36,7 +40,7 @@ RV-001 sampai RV-005 adalah review statis; angka suite historis di sana merupaka
 ## Benchmark dan lingkungan
 
 - [bench.py](sibertrace/bench.py), [tes benchmark](sibertrace/tests/test_benchmark.py), [PERFORMA](docs/PERFORMA.md) memakai fixture sintetis. Dataset/aturan telah dituning; bukan pristine dataset atau holdout independen.
-- Angka lama precision 0.917, recall 1.000, 0.78 s dan 108.4 MB bukan hasil final audit ini. Run final: TP11 FP0 TN10 FN0, P/R/F1 1.0, FPR/FNR 0, dedup 1, 0.62 s, RSS 104.4 MB, AI none.
+- Angka lama precision 0.917, recall 1.000, 0.78 s dan 108.4 MB bukan hasil final audit ini. Run final: TP11 FP0 TN10 FN0, P/R/F1 1.0, FPR/FNR 0, dedup 1, 0.82 s, RSS 111.1 MB, AI none.
 - Target nyata, crawling, AI eksternal Ollama/DeepSeek/Netra dan submit resmi sengaja tidak diuji. Fixture/mock tidak membuktikan keamanan layanan eksternal atau akurasi dunia nyata.
 - TestClient/tes fungsi bukan E2E browser. Browser smoke Chromium (login, delapan halaman, impor fixture, DOM literal) PASS; E2E UI review/ekspor penuh belum.
 

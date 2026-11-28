@@ -1,6 +1,6 @@
 # Progres — SiberTrace v0.2
 
-Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabungan koordinator **467 passed in 28.97s**, bukan penjumlahan tes paralel. Review independen batch selesai dan tiga temuan integrasi diperbaiki dengan RED/GREEN. Heartbeat file mtime, recovery live/stale, dan claim multiproses berregresi. Browser smoke enam halaman/login/impor/DOM aman PASS. Wheel build/migrasi/seed/frontend smoke PASS. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
+Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabungan koordinator **659 passed in 36.18s**, bukan penjumlahan tes paralel. Review independen batch selesai dan tiga temuan integrasi diperbaiki dengan RED/GREEN. Heartbeat file mtime, recovery live/stale, dan claim multiproses berregresi. Browser smoke delapan halaman/login/impor/DOM aman PASS; alur AI mock dan kunci Tilik ikut diuji. Wheel build/migrasi/seed/frontend smoke PASS. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
 
 ## Posisi saat ini
 
@@ -9,6 +9,8 @@ Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabu
 - Review independen batch selesai; guard simulasi AI, kutipan palsu, impor, lifecycle laporan, CSRF, reviewer fencing, budget dan recovery heartbeat memiliki regresi suite.
 - Klaim lama “semua P0 selesai”, “benchmark nyata” dan “26 tes final” dicabut. Benchmark memakai fixture sintetis yang telah dituning.
 - Seluruh 13 nama modul dipertahankan. Mata/OCR dan Jaring/relasi domain masih rencana, bukan fitur selesai.
+- Pusat penyedia AI (OpenAI-compatible/DeepSeek) selesai untuk jalur mock/offline: kunci terenkripsi, discovery katalog, model aktif tanpa restart, gate egress, dan fallback aman. Provider nyata belum diuji tanpa kredensial/izin.
+- Tilik menambahkan deduplikasi, prioritas, antrean, klaim, pengiriman manual dan status resmi terpisah. Ringkasan Kendali diagregasi SQL (121,6 ms pada 100k kandidat).
 
 ## Pending sebelum rilis
 

@@ -36,6 +36,27 @@ Provider yang didukung (fase implementasi bertahap):
 - `DeepSeekProvider`: REST chat completions, API key dari env, batas biaya harian (token × tarif) dapat dikonfigurasi; default **nonaktif** sampai key dan ketentuan panitia diverifikasi.
 - `NetraRuntimeProvider`: **belum diverifikasi** (dokumentasi akses belum diperiksa); adapter placeholder, `available=false` sampai endpoint & skema keluaran terkonfirmasi.
 
+### Pusat penyedia AI (v0.2)
+
+Satu adapter `OpenAICompatibleProvider` melayani provider/gateway apa pun yang
+kompatibel dengan `POST /chat/completions` dan `GET /models` (termasuk 9Router);
+`DeepSeekProvider` adalah subclass dengan default DeepSeek. Pengelolaan lewat UI
+Pengaturan → AI dan router `sibertrace/routers/ai_providers.py`:
+
+- Kredensial disimpan terenkripsi Fernet di kolom `api_key_enc`; kunci enkripsi
+  hidup di `data_dir/secret.key` (0600) atau env `SIBERTRACE_SECRET_KEY`, tidak
+  pernah dikembalikan oleh GET, tidak masuk log/URL, dan tidak ikut backup DB.
+  Kunci lama yang tidak terbaca menghasilkan `kunci_tidak_terbaca`, bukan 500.
+- Discovery katalog memakai gate egress sendiri (`ai.egress_test`) yang terpisah
+  dari SSRF crawler. Remote wajib HTTPS; HTTP hanya loopback yang disetujui;
+  metadata/privat/userinfo/redirect diblok. Saat simulasi atau egress tertutup,
+  discovery memakai katalog mock deterministik.
+- Impor model idempoten (maksimal 500 per panggilan), model manual tidak
+  diturunkan statusnya, model hilang ditandai `available=false`. Model aktif
+  (`ai.model`, `ai.provider`) dapat diganti tanpa restart.
+- Mesin tetap deterministik saat provider nonaktif, gagal, atau tanpa kunci:
+  klasifikasi jatuh ke aturan dan kejadian AI dicatat.
+
 ## Strategi penggunaan (akurasi / biaya / latensi / RAM)
 
 | Skenario | Pilihan | Alasan |

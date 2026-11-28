@@ -10,7 +10,9 @@ diulang. Semua metrik dapat dihitung ulang oleh penguji.
 
 - Python 3.14, FastAPI, SQLAlchemy 2, SQLite, bs4, httpx (fixture), pytest.
 - Dataset sintetis lokal: `sibertrace/data/fixtures/` (21 contoh evaluasi pada run di bawah).
-- Command standar: `pytest -q` (unit/integrasi) dan `python -m sibertrace.bench` (benchmark klasifikasi).
+- Command standar: `pytest -q`, `python -m sibertrace.bench` (klasifikasi),
+  `python -m sibertrace.bench_scale` (impor/API 100–100k), dan runner browser
+  `python sibertrace/tests/run_browser_smoke.py`.
 
 ## Metrik yang diukur
 
@@ -44,10 +46,42 @@ Fixture pernah dipakai tuning; bukan held-out murni dan bukan estimasi akurasi d
 
 - TP 11, FP 0, TN 10, FN 0; precision/recall/F1 1.0, FPR/FNR 0.0.
 - Dedup rate 1.0; dedup internal dan konsistensi rerun lulus.
-- Durasi benchmark 0.62 detik, RAM peak 104.4 MB. Bukan P50/P95 pipeline,
-  bukan load test 100 kandidat, bukan benchmark AI eksternal.
-- Suite gabungan: 467 passed in 28.97s (run final 2026-11-28). Detail
-  acceptance dan residual ada di `REMEDIATION.md`.
+- Durasi benchmark 0,82 detik, RAM peak 111,1 MB. Bukan P50/P95 pipeline,
+  bukan benchmark AI eksternal.
+- Suite gabungan: 659 passed in 36.18s (run final 2026-11-28, source read-only
+  di sandbox offline). Detail acceptance dan residual ada di `REMEDIATION.md`.
+
+### Startup
+
+Median 3 run, `uvicorn` sampai `/healthz` 200:
+
+| Kondisi | Waktu | RSS setelah siap |
+|---|---|---|
+| DB baru (dingin) | 1,62 s | 118,0 MB |
+| DB seed sudah ada (panas) | 0,78 s | 114,3 MB |
+
+### Skala impor dan API
+
+`python -m sibertrace.bench_scale`, parent menjalankan satu proses anak per
+ukuran agar RSS terisolasi. Impor memakai `sources.import_urls` (simulasi),
+API diukur lewat TestClient setelah login.
+
+| Kandidat | Impor | Impor ulang (dedupe) | DB | RSS peak | `/api/kendali/summary` | Halaman kandidat 50 |
+|---|---|---|---|---|---|---|
+| 100 | 0,16 s | 0,02 s | 0,50 MB | 108,4 MB | 9,6 ms | 4,3 ms |
+| 1.000 | 1,75 s | 0,16 s | 1,64 MB | 110,3 MB | 10,3 ms | 4,0 ms |
+| 10.000 | 17,17 s | 1,65 s | 11,53 MB | 111,4 MB | 20,4 ms | 3,7 ms |
+| 100.000 | 168,12 s | 16,65 s | 112,78 MB | 120,5 MB | 121,6 ms | 3,5 ms |
+
+Catatan:
+
+- Setiap kandidat kini membuat satu `TilikRecord` (dedupe/prioritas); ini
+  menaikkan waktu impor dan ukuran DB dibanding baseline tanpa Tilik
+  (100k: 129,97 s / 68,57 MB). Biaya disengaja untuk fitur kompetisi.
+- `/api/kendali/summary` diagregasi SQL. Versi yang memuat seluruh rekaman ke
+  Python sempat mencapai 16.734 ms pada 100k; versi ini 121,6 ms.
+- Angka pada tabel adalah satu run nyata, bukan SLA. Mesin/IO berbeda dapat
+  menggeser hasil.
 
 ## Performa pipeline (target internal, bukan jaminan)
 

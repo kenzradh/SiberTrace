@@ -2,6 +2,11 @@
 
 ## 0.2.0 — belum dirilis (2026-11-28)
 
+### Fitur baru
+- Pusat penyedia AI: adapter OpenAI-compatible/DeepSeek, CRUD provider lewat UI, discovery katalog, impor model idempoten, model aktif tanpa restart, kunci API terenkripsi Fernet (`secret.key` terpisah dari DB; env `SIBERTRACE_SECRET_KEY`), gate egress terpisah dari SSRF crawler, dan fallback aman saat kunci tidak terbaca.
+- Tilik: lapisan lintas modul untuk deduplikasi internal/global, prioritas, antrean, klaim operator, pengiriman manual, dan verifikasi resmi. Status investigasi, pengiriman, duplikasi, review dan resmi dipisah; tidak ada submit otomatis. Lihat [docs/TILIK.md](docs/TILIK.md).
+- CI GitHub Actions (suite 3.11/3.13, wheel, browser smoke), release workflow, benchmark skala `bench_scale.py`, dan runner browser yang dapat dikonfigurasi env.
+
 ### Hardening dan regresi
 - Profil/mode/izin fail-closed; kill switch membuka gate hanya pada literal `false`; pencabutan izin diuji.
 - Batas byte/dekompresi/rasio, deadline kooperatif dan breaker SQLite bersama lintas worker; bukan strict timeout atau breaker lintas host.
@@ -14,10 +19,10 @@
 - Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 0.2.0.
 
 ### Status validasi
-- Koordinator: **467 passed in 28.97s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
+- Koordinator: **659 passed in 36.18s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
 - [Audit](AUDIT-IMPLEMENTASI.md), [hasil](HASIL-PENGUJIAN.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md) membedakan regresi, hipotesis dan residual.
-- Review independen batch selesai dan tiga temuan integrasi diperbaiki RED/GREEN. Browser smoke, wheel smoke dan benchmark ulang tersedia.
-- Residual: strict timeout blocking, breaker lintas host/NFS, heartbeat lintas host, E2E UI review/ekspor penuh, dependency lock + fresh resolver + Python minimum, continuity billing provider nyata, commit/push rilis. Belum competition-ready.
+- Review independen batch selesai dan tiga temuan integrasi diperbaiki RED/GREEN. Browser smoke delapan halaman, wheel smoke dan benchmark klasifikasi/skala tersedia.
+- Residual: strict timeout blocking, breaker lintas host/NFS, heartbeat lintas host, E2E UI review/ekspor penuh, dependency lock + fresh resolver + Python minimum, continuity billing provider nyata, verifikasi CI di GitHub, persetujuan rilis akhir. Belum competition-ready.
 - Mata/Jaring tetap rencana. Benchmark sintetis telah dituning, bukan pristine holdout. Target nyata dan AI eksternal sengaja tidak diuji.
 
 ## 0.1.0 — 2026-11-28

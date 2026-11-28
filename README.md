@@ -18,7 +18,7 @@ website ilegal **unik, valid, ber-bukti kuat** dalam 24 jam kompetisi.
 
 - Backend: FastAPI + SQLAlchemy 2 + SQLite (Alembic), Pydantic v2.
 - Frontend: static SPA (vanilla JS), served oleh FastAPI.
-- AI: adapter interface; deterministik dahulu, AI opsional.
+- AI: adapter OpenAI-compatible/DeepSeek dengan pusat penyedia di UI; deterministik dahulu, AI opsional. Kunci API terenkripsi terpisah dari DB.
 - Mode default: `simulasi` (zero jaringan; fixture lokal).
 
 ## Instalasi
@@ -38,6 +38,8 @@ Seeder membuat akun awal, sumber, provider, pengaturan, dan dataset simulasi
 python -m pytest -q          # unit + API + pipeline; angka aktual di HASIL-PENGUJIAN.md
 python -m sibertrace.bench   # benchmark dataset sintetis
 python -m sibertrace.bench --keep  # simpan hasil ke sibertrace_data/bench/
+python -m sibertrace.bench_scale   # impor/API 100-100k kandidat
+python sibertrace/tests/run_browser_smoke.py  # smoke Chromium headless
 python -m sibertrace.tilik_sim --n 120 --seed 7  # simulator Tilik offline
 ```
 
@@ -84,13 +86,15 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
   redirect; batas 512 KB; timeout 10s.
 - Rate limit: fixed window 120/menit per IP.
 - Audit: trigger SQLite menolak UPDATE/DELETE pada `audit_logs`.
-- Secrets: tidak ada kredensial di kode; `.env` ditambahkan ke `.gitignore`.
+- Secrets: tidak ada kredensial di kode; `.env` di `.gitignore`; API key provider AI dienkripsi Fernet (`data_dir/secret.key` mode 0600 atau `SIBERTRACE_SECRET_KEY`) dan tidak ikut backup DB.
+- Egress AI terpisah dari crawler: HTTPS wajib untuk remote, HTTP hanya loopback yang disetujui, redirect/metadata/privat diblok.
 
 ## Status verifikasi
 
-Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata (lihat audit).
+Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata (lihat audit): suite final **659 passed in 36.18s**, browser smoke delapan halaman PASS. CI/release workflow tersedia tetapi belum diverifikasi di GitHub Actions.
 Tilik hanya memberi indikasi internal; status duplikat/verifikasi resmi tetap
 `BELUM DIKETAHUI` sampai hasil panitia diimpor melalui jalur sah. Tidak ada
 submit otomatis atau akses akun peserta lain.
 Belum diverifikasi: Netra Runtime (epsql/skema), Ollama (riwayat lokal),
-DeepSeek (API key), OCR Tesseract. Lihat `docs/ARSITEKTUR-AI.md`.
+provider AI nyata seperti DeepSeek/9Router (hanya mock/offline yang teruji),
+OCR Tesseract. Lihat `docs/ARSITEKTUR-AI.md`.

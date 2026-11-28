@@ -1,18 +1,22 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **659 passed in 35.72s**, suite gabungan aktual; bukan penutupan seluruh scope.
+Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **659 passed in 36.18s**, suite gabungan aktual; bukan penutupan seluruh scope.
 
 Pembaruan setelah review independen: tiga bug integrasi direproduksi dan diperbaiki
 (double-charge AI, finalisasi investigasi recovery batal, downgrade laporan terkirim).
-Send memakai UPDATE claim/status terfence. Matriks negatif mencakup 38 endpoint.
+Send memakai UPDATE claim/status terfence. Matriks negatif mencakup 63 endpoint.
 Recovery berjalan tiap loop dan heartbeat file mtime mencegah job hidup direbut;
 job basi di-requeue. Klaim job dan budget diuji empat proses spawn. Cookie HTTPS
 Secure dan summary kill switch rusak punya regresi.
-Browser smoke login/delapan halaman/impor/payload literal PASS; E2E UI penuh belum.
+Browser smoke login/delapan halaman/alur AI mock/kunci Tilik/impor/payload literal PASS; E2E UI penuh belum.
 Build wheel dan smoke migrasi/seed/frontend tanpa source asli PASS; lock dan
 resolver install bersih belum. Benchmark ulang tersedia di `PERFORMA.md`.
 Ledger AI terpisah kini ikut backup/restore sebagai sidecar dengan guard no-overwrite;
-belum ada uji continuity billing terhadap provider nyata.
+belum ada uji continuity billing terhadap provider nyata. Pusat penyedia AI
+(OpenAI-compatible/DeepSeek) teruji offline 34 item: kunci Fernet, katalog mock,
+model aktif tanpa restart, gate egress dan fallback kunci tidak terbaca. Provider
+nyata tetap tidak diuji. Tilik teruji 22 item untuk dedup/prioritas/klaim/kirim
+manual/status resmi; ringkasan Kendali diagregasi SQL (121,6 ms pada 100k).
 
 | Scope | Bukti sebelum/sesudah | Perubahan tersedia | Acceptance tersisa |
 |---|---|---|---|
@@ -25,11 +29,11 @@ belum ada uji continuity billing terhadap provider nyata.
 | ST-007 | Tes security | Origin skema/host/port, malformed origin, header/CSP dan fix DOM inti. | E2E browser, output tidak tepercaya, cookie HTTPS dan konfigurasi proxy. |
 | ST-008 | [RV-002](../.agent/reviews/RV-002.md), [tes pipeline](../sibertrace/tests/test_pipeline.py) | UPDATE bersyarat owner/status, heartbeat file mtime, recovery tiap loop, finalisasi investigasi, reviewer fencing, claim multiproses. | Heartbeat lintas host/NFS belum; recovery memakai mtime lokal. |
 | P1-IMPORT | [RV-005](../.agent/reviews/RV-005.md) | Savepoint per URL, validasi struktur/format/batas impor. | Klasifikasi constraint failure dan writer simultan; csv.reader tidak dijamin menolak NUL. |
-| P1-AI | [Evidence](../sibertrace/tests/test_ai_evidence.py), [budget](../sibertrace/tests/test_ai_budget.py), [provider](../sibertrace/tests/test_ai_providers.py) | Kutipan utuh/confidence/guard simulasi; reservasi penuh, batas provider dan ledger per profil; ledger ikut backup/restore. | Billing provider nyata tidak diuji; continuity hanya sebatas file ledger. |
+| P1-AI | [Evidence](../sibertrace/tests/test_ai_evidence.py), [budget](../sibertrace/tests/test_ai_budget.py), [provider center](../sibertrace/tests/test_ai_provider_center.py) | Kutipan utuh/confidence/guard simulasi; reservasi penuh, batas provider dan ledger per profil; kunci Fernet, katalog mock, model aktif tanpa restart, gate egress; ledger ikut backup/restore. | Provider nyata (9Router/DeepSeek) dan billing continuity tidak diuji. |
 | P1-BACKUP | [PR-001](../.agent/tasks/PR-001.md), [prosedur](BACKUP-RESTORE.md) | Exclusive create, penolakan DB kosong/same-path, roundtrip, ledger AI sidecar ikut backup/restore. | File parsial/crash-safety penuh dan kompatibilitas skema asing belum. |
-| P1-NALAR | [Benchmark](../sibertrace/bench.py) | Evaluasi fixture sintetis/deterministik. | Rerun final, FP/FN dan batas tuning; bukan pristine holdout atau validasi dunia nyata. |
-| P1-UI | [Audit modul](../AUDIT-IMPLEMENTASI.md) | SPA inti/detail kandidat; 13 modul terjaga. | E2E reproducible; Mata/Jaring tetap direncanakan, tidak dihitung selesai. |
-| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS PASS; versi 0.2.0. | Lock registry portable, fresh pip resolver, Python minimum dan upgrade drift belum. |
+| P1-NALAR | [Benchmark](../sibertrace/bench.py), [skala](../sibertrace/bench_scale.py) | Rerun final: P/R/F1 1.0, FPR/FNR 0, 0,82 s, RSS 111,1 MB; skala 100–100k terukur. | Dataset tuning, bukan pristine holdout atau validasi dunia nyata; P50/P95 pipeline belum. |
+| P1-UI | [Audit modul](../AUDIT-IMPLEMENTASI.md), [Tilik](TILIK.md) | SPA inti/detail kandidat, halaman Tilik dan AI; 13 modul terjaga. | E2E reproducible; Mata/Jaring tetap direncanakan, tidak dihitung selesai. |
+| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS PASS; CI/release workflow ada; versi 0.2.0. | Lock registry portable, fresh pip resolver, Python minimum, upgrade drift dan verifikasi CI GitHub belum. |
 
 ## Urutan penutupan
 
