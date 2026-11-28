@@ -383,6 +383,41 @@ class AIProvider(Base):
     available: Mapped[bool] = mapped_column(Boolean, default=True)
     catatan: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Katalog provider AI (P0). Nilai sensitif tidak pernah diserialisasi ke API.
+    koneksi: Mapped[str] = mapped_column(String(16), default="openai")  # openai|lokal|native|offline
+    auth_mode: Mapped[str] = mapped_column(String(16), default="bearer")  # bearer|none|env
+    api_key_enc: Mapped[str] = mapped_column(Text, default="")
+    api_key_env: Mapped[str] = mapped_column(String(64), default="")
+    key_fingerprint: Mapped[str] = mapped_column(String(64), default="")
+    timeout_s: Mapped[float] = mapped_column(Float, default=30.0)
+    max_concurrency: Mapped[int] = mapped_column(Integer, default=2)
+    max_input_tokens: Mapped[int] = mapped_column(Integer, default=4000)
+    max_output_tokens: Mapped[int] = mapped_column(Integer, default=256)
+    budget_daily_tokens: Mapped[int] = mapped_column(Integer, default=200_000)
+    budget_monthly_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    last_test_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_test_status: Mapped[str] = mapped_column(String(24), default="belum")
+    last_test_latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AIModel(Base):
+    __tablename__ = "ai_models"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider_id: Mapped[int] = mapped_column(ForeignKey("ai_providers.id"), index=True)
+    model_id: Mapped[str] = mapped_column(String(128))
+    display_name: Mapped[str] = mapped_column(String(128), default="")
+    capabilities: Mapped[str] = mapped_column(Text, default="{}")
+    context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    input_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    output_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    available: Mapped[bool] = mapped_column(Boolean, default=True)
+    source: Mapped[str] = mapped_column(String(16), default="discovery")  # discovery|manual
+    synced_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    __table_args__ = (
+        UniqueConstraint("provider_id", "model_id", name="uq_ai_model_provider_model"),
+    )
 
 
 class SystemSetting(Base):

@@ -1,0 +1,401 @@
+"""Pusat penyedia AI: rahasia, egress, discovery mock, katalog, RBAC."""
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+ORIGIN = {"Origin": "http://testserver"}
+
+
+@pytest.fixture(scope="module")
+def app_env(tmp_path_factory):
+    from sibertrace import pipeline
+    from sibertrace.app import create_app
+    from sibertrace.config import Settings
+
+    settings = Settings(
+        _env_file=None,
+        data_dir=str(tmp_path_factory.mktemp("ai-provider-center")),
+        profile="simulasi", rate_limit_per_min=100_000,
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pipeline, "worker_loop", lambda app: None)
+        app = create_app(settings, run_seed=True)
+        with TestClient(app) as client:
+            yield app, client, settings
+        app.state.session_factory.kw["bind"].dispose()
+
+
+def _password(settings, username="admin"):
+    for line in settings.credentials_path.read_text().splitlines()[1:]:
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == username:
+            return parts[1]
+    raise AssertionError(f"kredensial {username} tidak ditemukan")
+
+
+def login(client, settings, username="admin"):
+    response = client.post("/api/auth/login", headers=ORIGIN, json={
+        "username": username, "password": _password(settings, username)})
+    assert response.status_code == 200, response.text
+
+
+def create_provider(client, **overrides):
+    body = {
+        "nama": "Gateway Uji", "koneksi": "openai",
+        "endpoint": "https://gateway.example/v1", "api_key": "sk-secret-alpha",
+        "auth_mode": "bearer", "enabled": True,
+    }
+    body.update(overrides)
+    response = client.post("/api/nalar/providers", json=body, headers=ORIGIN)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_secret_store_roundtrip_uses_separate_key_file(tmp_path):
+    from sibertrace.ai_secrets import SecretStore
+
+    store = SecretStore(tmp_path)
+    token = store.encrypt("sk-secret-alpha")
+    assert token and "sk-secret-alpha" not in token
+    assert store.decrypt(token) == "sk-secret-alpha"
+    assert (tmp_path / "secret.key").stat().st_mode & 0o777 == 0o600
+    assert store.fingerprint("sk-secret-alpha") != store.fingerprint("sk-secret-beta")
+    assert "sk-secret" not in store.fingerprint("sk-secret-alpha")
+
+
+@pytest.mark.parametrize("base,allow,ok", [
+    ("https://gateway.example/v1", False, True),
+    ("http://gateway.example/v1", False, False),
+    ("http://127.0.0.1:11434/v1", True, True),
+    ("http://127.0.0.1:11434/v1", False, False),
+    ("http://localhost:11434", True, True),
+    ("https://user:pass@gateway.example/v1", False, False),
+    ("https://gateway.example/v1?x=1", False, False),
+])
+def test_base_url_policy(base, allow, ok):
+    from sibertrace.ai_providers import ProviderConfigError, validate_base_url
+
+    if ok:
+        assert validate_base_url(base, allow_loopback=allow) == base.rstrip("/")
+    else:
+        with pytest.raises(ProviderConfigError):
+            validate_base_url(base, allow_loopback=allow)
+
+
+def test_catalog_url_never_doubles_v1():
+    from sibertrace.ai_providers import ProviderConfigError, catalog_url
+
+    assert catalog_url("https://gateway.example/v1") == "https://gateway.example/v1/models"
+    assert catalog_url("https://gateway.example/v1/") == "https://gateway.example/v1/models"
+    with pytest.raises(ProviderConfigError):
+        catalog_url("https://gateway.example/v1/models")
+
+
+def test_create_provider_redacts_and_encrypts_key(app_env):
+    from sibertrace.models import AIProvider, AuditLog
+
+    app, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama="Gateway Rahasia", slug="gateway-rahasia",
+                           api_key="sk-secret-alpha")
+    assert data["has_key"] is True
+    assert data["key_fingerprint"].startswith("sha256:")
+    assert data["key_fingerprint"] != "sk-secret-alpha"
+    assert "api_key" not in data
+    assert "sk-secret-alpha" not in json.dumps(data)
+
+    with app.state.session_factory() as db:
+        row = db.get(AIProvider, data["id"])
+        assert row.api_key_enc and "sk-secret-alpha" not in row.api_key_enc
+        details = [a.detail for a in db.query(AuditLog).filter_by(
+            aksi="provider_dibuat").all()]
+    assert details and all("sk-secret-alpha" not in (d or "") for d in details)
+    listed = client.get("/api/nalar/providers")
+    assert listed.status_code == 200
+    assert "sk-secret-alpha" not in listed.text
+
+
+@pytest.mark.parametrize("payload,status", [
+    ({"nama": "Remote HTTP", "endpoint": "http://gateway.example/v1"}, 400),
+    ({"nama": "Tanpa Key", "api_key": "", "auth_mode": "bearer"}, 400),
+    ({"nama": "Skema Salah", "endpoint": "ftp://gateway.example/v1"}, 400),
+])
+def test_create_provider_validation(app_env, payload, status):
+    _, client, settings = app_env
+    login(client, settings)
+    body = {"koneksi": "openai", "api_key": "sk-secret-alpha",
+            "auth_mode": "bearer", "endpoint": "https://gateway.example/v1"}
+    body.update(payload)
+    response = client.post("/api/nalar/providers", json=body, headers=ORIGIN)
+    assert response.status_code == status, response.text
+
+
+def test_duplicate_slug_conflict(app_env):
+    _, client, settings = app_env
+    login(client, settings)
+    create_provider(client, nama="Duplikat", slug="duplikat")
+    response = client.post("/api/nalar/providers", json={
+        "nama": "Duplikat 2", "slug": "duplikat", "koneksi": "openai",
+        "endpoint": "https://gateway.example/v1", "api_key": "sk-secret-beta",
+        "auth_mode": "bearer"}, headers=ORIGIN)
+    assert response.status_code == 409
+
+
+def test_rbac_and_csrf(app_env):
+    _, client, settings = app_env
+    login(client, settings, "analis_a")
+    assert client.get("/api/nalar/providers").status_code == 200
+    denied = client.post("/api/nalar/providers", json={
+        "nama": "Analis", "koneksi": "offline"}, headers=ORIGIN)
+    assert denied.status_code == 403
+
+    login(client, settings, "operator")
+    assert client.get("/api/nalar/providers").status_code == 403
+
+    login(client, settings)
+    no_origin = client.post("/api/nalar/providers", json={
+        "nama": "Tanpa Origin", "koneksi": "offline"})
+    assert no_origin.status_code == 403
+
+
+def test_discovery_mock_idempotent_and_zero_network(app_env, monkeypatch):
+    from sibertrace import ai_providers
+
+    app, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama="Discovery Mock", slug="discovery-mock")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("discovery mengirim HTTP di mode simulasi")
+
+    monkeypatch.setattr(ai_providers, "_request_json", forbidden)
+    first = client.post(f"/api/nalar/providers/{data['id']}/discover", headers=ORIGIN)
+    assert first.status_code == 200, first.text
+    assert first.json()["mode"] == "mock"
+    assert first.json()["ditambah"] == 3
+    second = client.post(f"/api/nalar/providers/{data['id']}/discover", headers=ORIGIN)
+    assert second.status_code == 200
+    assert second.json()["ditambah"] == 0
+    assert second.json()["diperbarui"] == 3
+
+    models = client.get(f"/api/nalar/providers/{data['id']}/models")
+    assert models.status_code == 200
+    assert models.json()["total"] == 3
+    ids = {m["model_id"] for m in models.json()["items"]}
+    assert ids == {"simulasi-ringan", "simulasi-seimbang", "simulasi-vision"}
+    filtered = client.get(f"/api/nalar/providers/{data['id']}/models",
+                          params={"q": "vision"})
+    assert filtered.json()["total"] == 1
+
+
+def test_connection_test_mock_never_uses_network(app_env, monkeypatch):
+    from sibertrace import ai_providers
+
+    _, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama="Uji Mock", slug="uji-mock")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("uji koneksi mengirim HTTP di mode simulasi")
+
+    monkeypatch.setattr(ai_providers, "_request_json", forbidden)
+    assert client.post("/api/nalar/egress-test", json={"allow": True},
+                       headers=ORIGIN).status_code == 200
+    response = client.post(f"/api/nalar/providers/{data['id']}/test", headers=ORIGIN)
+    assert response.status_code == 200
+    assert response.json()["mode"] == "mock"
+    # Gate tetap tertutup lagi agar proses berikutnya tidak mewarisi izin uji.
+    client.post("/api/nalar/egress-test", json={"allow": False}, headers=ORIGIN)
+
+
+def test_manual_model_default_switch_and_egress_gate(app_env):
+    from sibertrace.ai import provider_from_row
+    from sibertrace.models import AIProvider, SystemSetting
+
+    app, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama="Default Uji", slug="default-uji",
+                           endpoint="http://127.0.0.1:11434",
+                           koneksi="lokal", auth_mode="none", api_key="")
+    manual = client.post(f"/api/nalar/providers/{data['id']}/models", json={
+        "model_id": "model-manual", "display_name": "Model Manual",
+        "capabilities": {"structured_output": True}}, headers=ORIGIN)
+    assert manual.status_code == 200, manual.text
+    assert manual.json()["source"] == "manual"
+    assert manual.json()["capabilities"] == {"structured_output": True}
+
+    chosen = client.post(f"/api/nalar/providers/{data['id']}/default",
+                         json={"model_id": "model-manual"}, headers=ORIGIN)
+    assert chosen.status_code == 200, chosen.text
+    with app.state.session_factory() as db:
+        assert db.get(SystemSetting, "ai.provider").value == "default-uji"
+        assert db.get(SystemSetting, "ai.model").value == "model-manual"
+        assert db.get(SystemSetting, "ai.egress_test").value == "false"
+        row = db.get(AIProvider, data["id"])
+        assert row.enabled is True
+        adapter = provider_from_row(row, "model-manual", settings)
+        assert adapter is not None and adapter.model == "model-manual"
+
+    missing = client.post(f"/api/nalar/providers/{data['id']}/default",
+                          json={"model_id": "tidak-ada"}, headers=ORIGIN)
+    assert missing.status_code == 404
+
+
+def test_disabled_provider_is_reported_and_not_available(app_env):
+    _, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama="Nonaktif", slug="nonaktif")
+    response = client.post(f"/api/nalar/providers/{data['id']}",
+                           json={"enabled": False}, headers=ORIGIN)
+    assert response.status_code == 200
+    assert response.json()["enabled"] is False
+    listed = client.get("/api/nalar/providers").json()["providers"]
+    row = next(p for p in listed if p["id"] == data["id"])
+    assert row["enabled"] is False
+
+
+@pytest.mark.parametrize("status,message", [
+    (401, "autentikasi provider ditolak (401)"),
+    (403, "akses provider ditolak (403)"),
+    (404, "endpoint katalog tidak ditemukan (404)"),
+    (429, "provider membatasi permintaan (429)"),
+    (0, "koneksi provider gagal: ReadTimeout"),
+])
+def test_discovery_errors_are_mapped_without_raw_body(app_env, monkeypatch,
+                                                      status, message):
+    from sibertrace import ai_providers
+
+    _, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama=f"Error {status}", slug=f"error-{status}")
+
+    def fail(*args, **kwargs):
+        raise ai_providers.ProviderFetchError(status, message)
+
+    monkeypatch.setattr(ai_providers, "discover", fail)
+    response = client.post(f"/api/nalar/providers/{data['id']}/discover",
+                           headers=ORIGIN)
+    assert response.status_code == 502
+    assert response.json()["detail"] == message
+
+
+def test_empty_catalog_returns_404(app_env, monkeypatch):
+    from sibertrace import ai_providers
+
+    _, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama="Kosong", slug="katalog-kosong")
+    monkeypatch.setattr(ai_providers, "discover", lambda *a, **k: ([], "mock"))
+    response = client.post(f"/api/nalar/providers/{data['id']}/discover",
+                           headers=ORIGIN)
+    assert response.status_code == 404
+
+
+def test_parse_catalog_rejects_broken_payload():
+    from sibertrace.ai_providers import ProviderFetchError, parse_catalog
+
+    with pytest.raises(ProviderFetchError):
+        parse_catalog({"data": "bukan-list"})
+    parsed = parse_catalog({"data": [{"id": "m1", "context_length": 8192},
+                                     {"id": "m1"}, {"id": ""}, "m2"]})
+    assert [m.model_id for m in parsed] == ["m1", "m2"]
+    assert parsed[0].context_window == 8192
+
+
+def test_key_rotation_clear_and_profiles_isolated(app_env):
+    from sibertrace.ai_secrets import SecretStore
+    from sibertrace.models import AIProvider
+
+    app, client, settings = app_env
+    login(client, settings)
+    one = create_provider(client, nama="Profil Satu", slug="profil-satu",
+                          api_key="sk-secret-one")
+    two = create_provider(client, nama="Profil Dua", slug="profil-dua",
+                          api_key="sk-secret-two")
+    with app.state.session_factory() as db:
+        rows = {r.id: r for r in db.query(AIProvider).filter(
+            AIProvider.id.in_([one["id"], two["id"]]))}
+        store = SecretStore(settings.data_dir)
+        assert store.decrypt(rows[one["id"]].api_key_enc) == "sk-secret-one"
+        assert store.decrypt(rows[two["id"]].api_key_enc) == "sk-secret-two"
+        assert rows[one["id"]].api_key_enc != rows[two["id"]].api_key_enc
+
+    changed = client.post(f"/api/nalar/providers/{one['id']}/key",
+                          json={"api_key": "sk-secret-rotated"}, headers=ORIGIN)
+    assert changed.status_code == 200
+    assert changed.json()["has_key"] is True
+    assert changed.json()["key_fingerprint"] != one["key_fingerprint"]
+    with app.state.session_factory() as db:
+        row = db.get(AIProvider, one["id"])
+        assert SecretStore(settings.data_dir).decrypt(row.api_key_enc) == "sk-secret-rotated"
+
+    cleared = client.post(f"/api/nalar/providers/{one['id']}/key",
+                          json={"clear": True}, headers=ORIGIN)
+    assert cleared.status_code == 200
+    assert cleared.json()["has_key"] is False
+
+
+def test_missing_discovered_models_are_marked_not_deleted(app_env):
+    from sibertrace.ai_providers import CatalogModel, upsert_models
+    from sibertrace.models import AIProvider, AIModel
+
+    app, _, settings = app_env
+    with app.state.session_factory() as db:
+        provider = db.query(AIProvider).filter_by(slug="discovery-mock").one()
+        upsert_models(db, provider, [CatalogModel("simulasi-ringan")])
+        db.commit()
+        gone = db.query(AIModel).filter_by(provider_id=provider.id,
+                                           model_id="simulasi-vision").one()
+        assert gone.available is False
+        assert db.query(AIModel).filter_by(provider_id=provider.id,
+                                           model_id="simulasi-vision").count() == 1
+
+
+def test_delete_provider_clears_default_and_key(app_env):
+    from sibertrace.models import AIProvider, SystemSetting
+
+    app, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama="Hapus Uji", slug="hapus-uji")
+    client.post(f"/api/nalar/providers/{data['id']}/models",
+                json={"model_id": "model-hapus"}, headers=ORIGIN)
+    client.post(f"/api/nalar/providers/{data['id']}/default",
+                json={"model_id": "model-hapus"}, headers=ORIGIN)
+    response = client.delete(f"/api/nalar/providers/{data['id']}", headers=ORIGIN)
+    assert response.status_code == 200
+    assert response.json()["dihapus"] is True
+    with app.state.session_factory() as db:
+        row = db.get(AIProvider, data["id"])
+        assert row.deleted_at is not None and row.enabled is False
+        assert row.api_key_enc == ""
+        assert db.get(SystemSetting, "ai.provider").value == "none"
+        assert db.get(SystemSetting, "ai.model").value == ""
+    listed = client.get("/api/nalar/providers").json()["providers"]
+    assert all(p["id"] != data["id"] for p in listed)
+    assert client.get(f"/api/nalar/providers/{data['id']}/models").status_code == 404
+
+
+def test_usage_summary_reports_actual_rows_only(app_env):
+    from sibertrace.models import AIAnalysis, Candidate
+
+    app, client, settings = app_env
+    login(client, settings)
+    with app.state.session_factory() as db:
+        candidate_id = db.query(Candidate.id).order_by(Candidate.id).first()[0]
+        for status, token_in, token_out, latency in (
+                ("sukses", 100, 20, 90), ("sukses", 300, 40, 110),
+                ("error", 0, 0, 200), ("diabaikan", 0, 0, 0)):
+            db.add(AIAnalysis(candidate_id=candidate_id, provider="usage-test",
+                              model="m", status=status, token_in=token_in,
+                              token_out=token_out, durasi_ms=latency))
+        db.commit()
+    response = client.get("/api/nalar/pemakaian", params={"days": 30})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["request"] >= 4
+    model = next(m for m in data["per_model"] if m["provider"] == "usage-test")
+    assert model["request"] == 4
+    assert model["gagal"] == 1
+    assert model["token_in"] == 400 and model["token_out"] == 60
+    assert data["p50_ms"] > 0 and data["p95_ms"] >= data["p50_ms"]

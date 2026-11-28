@@ -48,12 +48,78 @@ assert(await evaluate(`new Promise(resolve => {
   const check = () => document.querySelector('nav') ? resolve(true) : setTimeout(check,50);
   check();
 })`));
-for (const route of ["/", "/jelajah", "/sidik", "/bukti", "/lapor", "/rekam"]) {
+for (const route of ["/", "/jelajah", "/sidik", "/bukti", "/lapor", "/ai", "/rekam"]) {
   await evaluate(`location.hash=${JSON.stringify(route)}`);
   await new Promise(resolve => setTimeout(resolve, 200));
   assert(await evaluate(`document.body.innerText.length > 100`), route);
   assert(await evaluate(`!document.body.innerText.includes('Gagal memuat:')`), route);
 }
+async function waitFor(expression, label, timeout = 8000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    if (await evaluate(expression)) return;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error("timeout menunggu " + label);
+}
+await evaluate(`location.hash="/ai"`);
+await waitFor(`!!document.querySelector('#ai-nama')`, "form provider");
+assert(await evaluate(`(() => {
+  const set = (id, value) => { const n = document.querySelector(id); if (!n) return false; n.value = value; return true; };
+  return set('#ai-nama', 'Browser Gateway') && set('#ai-slug', 'browser-gateway')
+    && set('#ai-endpoint', 'https://browser-fixture.example/v1')
+    && set('#ai-key', 'sk-browser-secret') && set('#ai-model', 'simulasi-ringan')
+    && set('#ai-env', '');
+})()`), "isi form provider");
+await evaluate(`document.querySelector('#ai-save').click()`);
+await waitFor(`document.body.innerText.includes('Browser Gateway')`, "provider tersimpan");
+assert(await evaluate(`(() => {
+  const row = [...document.querySelectorAll('tr')].find(r => r.innerText.includes('Browser Gateway'));
+  const button = row && [...row.querySelectorAll('button')].find(b => b.textContent.trim() === 'Kelola');
+  if (!button) return false;
+  button.click(); return true;
+})()`), "buka kelola provider");
+await waitFor(`document.body.textContent.includes('Kelola penyedia: Browser Gateway')`, "panel kelola");
+assert(await evaluate(`(() => {
+  const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Impor model');
+  if (!button) return false;
+  button.click(); return true;
+})()`), "impor model");
+await waitFor(`document.body.innerText.includes('simulasi-ringan')`, "katalog mock");
+assert(await evaluate(`(() => {
+  const button = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Jadikan default'));
+  if (!button) return false;
+  button.click(); return true;
+})()`), "pilih model default");
+await waitFor(`document.body.textContent.includes('Model default diganti tanpa restart')`, "default tersimpan");
+assert(await evaluate(`(() => {
+  const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Uji koneksi');
+  if (!button) return false;
+  button.click(); return true;
+})()`), "uji koneksi");
+await waitFor(`document.body.textContent.includes('Uji koneksi: mock')`, "uji koneksi mock");
+assert(await evaluate(`(() => {
+  const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Simpan perubahan');
+  if (!button) return false;
+  button.click(); return true;
+})()`), "simpan perubahan");
+await waitFor(`document.body.textContent.includes('Perubahan provider disimpan')`, "simpan provider");
+assert(await evaluate(`(() => {
+  const dump = JSON.stringify({ ...localStorage });
+  return !dump.includes('sk-browser-secret') && !document.body.innerText.includes('sk-browser-secret')
+    && document.querySelector('#ai-key').value === '' && !dump.includes('Browser Gateway');
+})()`), "API key tidak bocor ke storage/DOM");
+const aiState = await evaluate(`(async () => {
+  const providers = await (await fetch('/api/nalar/providers')).json();
+  const provider = providers.providers.find(p => p.slug === 'browser-gateway');
+  if (!provider) return null;
+  const models = await (await fetch('/api/nalar/providers/' + provider.id + '/models')).json();
+  const chosen = models.items.find(m => m.default);
+  return { providerDefault: provider.default, model: chosen && chosen.model_id, count: models.items.length };
+})()`);
+assert.equal(aiState.providerDefault, true);
+assert.equal(aiState.model, "simulasi-ringan");
+assert(aiState.count >= 3);
 assert(await evaluate(`(async () => {
   const url='https://browser-smoke-fixture.example/';
   const response=await fetch('/api/jelajah/import',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -68,5 +134,5 @@ assert(await evaluate(`(() => {
   document.body.append(node);
   return node.textContent === payload && node.children.length === 0 && !window.__smokeXss;
 })()`), "unsafe DOM rendering");
-console.log("browser login, six routes, literal DOM payload: PASS");
+console.log("browser login, seven routes, AI provider mock flow, literal DOM payload: PASS");
 socket.close();

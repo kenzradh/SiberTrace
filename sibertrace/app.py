@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse
 
 from . import __version__
 from .api import router
+from .routers.ai_providers import router as ai_providers_router
 from .config import Settings
 from .db import make_engine, new_session_factory
 from .rekam import enable_append_only
@@ -110,6 +111,7 @@ def create_app(settings: Settings | None = None, run_seed: bool = True) -> FastA
     app.add_middleware(SecurityHeaders)
     app.add_middleware(CSRFGuard, enforce=settings.csrf_enforce)
     app.include_router(router)
+    app.include_router(ai_providers_router)
 
     @app.get("/healthz")
     def healthz():

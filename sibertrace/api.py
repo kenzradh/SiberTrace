@@ -957,15 +957,6 @@ def settings_verifikasi(payload: dict, db: Session = Depends(get_db),
     return data
 
 
-@router.get("/nalar/providers")
-def nalar_providers(db: Session = Depends(get_db),
-                    user: User = Depends(require_perm("settings:read"))):
-    from .models import AIProvider
-    return {"providers": [
-        {"slug": p.slug, "nama": p.nama, "tipe": p.tipe, "model": p.model,
-         "enabled": p.enabled, "available": p.available, "catatan": p.catatan}
-        for p in db.scalars(select(AIProvider)).all()]}
-
 
 @router.post("/nalar/providers/{slug}/enable")
 def nalar_provider_toggle(slug: str, payload: dict, db: Session = Depends(get_db),

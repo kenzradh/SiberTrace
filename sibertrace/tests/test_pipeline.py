@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -230,6 +231,45 @@ def test_ai_call_requires_remaining_full_reservation(env, monkeypatch):
     pipeline.run_nalar(db, cand, None, settings, {})
     assert calls == []
     assert db.query(AIAnalysis).filter_by(candidate_id=cid).one().status == "diabaikan"
+
+
+def test_pipeline_uses_selected_db_model_without_restart(env, monkeypatch):
+    from sibertrace import ai, pipeline
+    from sibertrace.models import AIProvider, AIAnalysis
+    settings, db = env
+    cid = _seed_one(db, settings)
+    cand = db.get(Candidate, cid)
+    cand.simulasi = False
+    pipeline._upsert_scan(db, cand, "sisir", {"teks": "fixture", "status": 200})
+    db.get(SystemSetting, "ai.provider").value = "uji-pilih"
+    db.add(AIProvider(slug="uji-pilih", nama="Uji Pilih", tipe="api",
+                      koneksi="openai", auth_mode="bearer",
+                      endpoint="https://gateway.example/v1",
+                      api_key_enc="ciphertext", enabled=True, available=True,
+                      model="model-cadangan"))
+    db.get(SystemSetting, "ai.model").value = "model-dipilih"
+    settings.ai_min_deterministic_score = 0
+    settings.ai_max_deterministic_score = 100
+    captured = {}
+
+    def fake_from_row(row, model_id, runtime_settings):
+        captured["slug"] = row.slug
+        captured["model"] = model_id
+        return SimpleNamespace(
+            available=lambda: True,
+            classify=lambda *a, **k: ai.AIResult(
+                status="sukses", provider=row.slug, model=model_id,
+                kategori="netral", keyakinan=0.5, alasan="fixture",
+                evidence=[], token_in=1, token_out=1, durasi_ms=1))
+
+    monkeypatch.setattr(pipeline.mode_lock, "effective_mode", lambda *a: "investigasi")
+    monkeypatch.setattr(pipeline.mode_lock, "network_allowed", lambda *a: True)
+    monkeypatch.setattr(ai, "provider_from_row", fake_from_row)
+    pipeline.run_nalar(db, cand, None, settings, {})
+    db.commit()
+    assert captured == {"slug": "uji-pilih", "model": "model-dipilih"}
+    row = db.query(AIAnalysis).filter_by(candidate_id=cid).one()
+    assert row.provider == "uji-pilih" and row.model == "model-dipilih"
 
 
 def test_ai_reservation_does_not_double_charge_reported_usage(env):

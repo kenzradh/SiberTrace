@@ -133,7 +133,8 @@ async function render() {
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.p === path));
   app.replaceChildren(el("div", { class: "card" }, el("h2", null, "Memuat…")));
   const pages = { "/": pageKendali, "/jelajah": pageJelajah, "/sidik": pageSidik,
-                  "/bukti": pageBukti, "/lapor": pageLapor, "/rekam": pageRekam };
+                  "/bukti": pageBukti, "/lapor": pageLapor, "/rekam": pageRekam,
+                  "/ai": pageAI };
   try {
     await (pages[path] || pageKendali)(app);
   } catch (e) {
@@ -333,6 +334,340 @@ async function pageRekam(app) {
   const rows = d.items.map((a) => [a.id, fmtDate(a.ts), a.modul, a.aksi, a.subjek]);
   app.replaceChildren(el("h1", null, "Rekam"),
     card("Audit terakhir", table(["#", "Waktu", "Modul", "Aksi", "Subjek"], rows)));
+}
+
+const AI_KINDS = [["openai", "OpenAI-compatible"], ["lokal", "Lokal"], ["offline", "Offline"]];
+const AI_AUTHS = [["bearer", "Bearer API key"], ["env", "Environment variable"], ["none", "Tanpa autentikasi"]];
+const AI_CAPS = [["vision", "Vision"], ["embedding", "Embedding"], ["structured_output", "Structured output"]];
+const aiOptions = (pairs, current) => pairs.map(([v, l]) =>
+  el("option", { value: v, selected: v === current }, l));
+const aiNum = (node, fallback) => {
+  if (node.value === "" || node.value == null) return fallback;
+  const n = Number(node.value);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+async function pageAI(app) {
+  let providers = [], selectedId = null, models = [], usage = null, egress = false;
+  let modelQuery = "", catalogSynced = null;
+  const status = el("p", { class: "muted" });
+  const setStatus = (text, bad) => { status.textContent = text; status.className = bad ? "err" : "muted"; };
+  const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body || {}) }).then(readJson);
+  const selected = () => providers.find((p) => p.id === selectedId) || null;
+
+  async function loadProviders() {
+    const d = await readJson(await api("/nalar/providers"));
+    providers = d.providers;
+    egress = d.egress_test;
+    if (selectedId && !providers.some((p) => p.id === selectedId)) selectedId = null;
+  }
+  async function loadModels() {
+    if (!selectedId) { models = []; catalogSynced = null; return; }
+    const q = modelQuery ? "&q=" + encodeURIComponent(modelQuery) : "";
+    const d = await readJson(await api("/nalar/providers/" + selectedId + "/models?per_page=200" + q));
+    models = d.items;
+    catalogSynced = d.disinkronkan_at;
+  }
+  async function loadUsage() {
+    usage = await readJson(await api("/nalar/pemakaian?days=30"));
+  }
+  async function refresh(message) {
+    try {
+      await Promise.all([loadProviders(), loadModels(), loadUsage()]);
+      if (message) setStatus(message);
+      paint();
+    } catch (e) { setStatus(e.message, true); }
+  }
+  async function pickProvider(id) {
+    selectedId = id; modelQuery = "";
+    try { await loadModels(); paint(); }
+    catch (e) { setStatus(e.message, true); }
+  }
+
+  function providerRows() {
+    return providers.map((p) => [
+      p.id, p.nama,
+      el("span", null, p.koneksi, p.default ? el("span", { class: "badge ok", style: "margin-left:.35rem" }, "default") : null),
+      p.endpoint || "—",
+      p.has_key ? el("span", { class: "badge ok" }, "terpasang") : el("span", { class: "badge idle" }, "belum"),
+      el("span", { class: "badge " + (p.enabled ? "ok" : "idle") }, p.enabled ? "aktif" : "nonaktif"),
+      p.jumlah_model + " model",
+      p.last_test_status + (p.last_test_at ? " · " + fmtDate(p.last_test_at) : ""),
+      el("button", { class: "ghost", onclick: () => pickProvider(p.id) }, "Kelola"),
+    ]);
+  }
+
+  function createCard() {
+    const nama = el("input", { id: "ai-nama", placeholder: "Gateway kantor" });
+    const slug = el("input", { id: "ai-slug", placeholder: "otomatis dari nama" });
+    const koneksi = el("select", { id: "ai-koneksi" }, ...aiOptions(AI_KINDS, "openai"));
+    const endpoint = el("input", { id: "ai-endpoint", placeholder: "https://gateway.example/v1" });
+    const auth = el("select", { id: "ai-auth" }, ...aiOptions(AI_AUTHS, "bearer"));
+    const key = el("input", { id: "ai-key", type: "password", autocomplete: "new-password", placeholder: "tidak pernah disimpan di browser" });
+    const env = el("input", { id: "ai-env", placeholder: "MISALNYA_GATEWAY_API_KEY" });
+    const model = el("input", { id: "ai-model", placeholder: "model default (opsional)" });
+    const timeout = el("input", { type: "number", min: "1", max: "600", value: "30" });
+    const conc = el("input", { type: "number", min: "1", max: "16", value: "2" });
+    const tin = el("input", { type: "number", min: "1", value: "4000" });
+    const tout = el("input", { type: "number", min: "1", value: "256" });
+    const daily = el("input", { type: "number", min: "0", value: "200000" });
+    const monthly = el("input", { type: "number", min: "0", value: "0" });
+    const enabled = el("input", { type: "checkbox" });
+    const catatan = el("textarea", { placeholder: "catatan internal (tanpa rahasia)" });
+    koneksi.addEventListener("change", () => { endpoint.disabled = koneksi.value === "offline"; });
+    const submit = async () => {
+      setStatus("Menyimpan provider…");
+      try {
+        const created = await post("/nalar/providers", {
+          nama: nama.value.trim(), slug: slug.value.trim(), koneksi: koneksi.value,
+          endpoint: endpoint.value.trim(), auth_mode: auth.value,
+          api_key: key.value, api_key_env: env.value.trim(),
+          model: model.value.trim(), enabled: enabled.checked,
+          catatan: catatan.value.trim(),
+          timeout_s: aiNum(timeout, 30), max_concurrency: aiNum(conc, 2),
+          max_input_tokens: aiNum(tin, 4000), max_output_tokens: aiNum(tout, 256),
+          budget_daily_tokens: aiNum(daily, 200000),
+          budget_monthly_tokens: aiNum(monthly, 0),
+        });
+        key.value = "";
+        selectedId = created.id;
+        await refresh("Provider disimpan. API key tidak ditampilkan kembali.");
+      } catch (e) { setStatus(e.message, true); }
+    };
+    return card("Tambah penyedia AI",
+      el("div", { class: "grid" },
+        el("div", null, el("label", null, "Nama"), nama),
+        el("div", null, el("label", null, "Slug"), slug),
+        el("div", null, el("label", null, "Jenis koneksi"), koneksi),
+        el("div", null, el("label", null, "Base URL"), endpoint),
+        el("div", null, el("label", null, "Autentikasi"), auth),
+        el("div", null, el("label", null, "API key"), key),
+        el("div", null, el("label", null, "Env var API key"), env),
+        el("div", null, el("label", null, "Model default"), model)),
+      el("div", { class: "grid", style: "margin-top:.5rem" },
+        el("div", null, el("label", null, "Timeout (detik)"), timeout),
+        el("div", null, el("label", null, "Concurrency"), conc),
+        el("div", null, el("label", null, "Token input"), tin),
+        el("div", null, el("label", null, "Token output"), tout),
+        el("div", null, el("label", null, "Anggaran token/hari"), daily),
+        el("div", null, el("label", null, "Anggaran token/bulan"), monthly)),
+      el("label", { style: "margin-top:.5rem" }, catatan),
+      el("label", null, enabled, " Aktifkan provider"),
+      el("div", { class: "row", style: "margin-top:.5rem" }, el("button", { id: "ai-save", onclick: submit }, "Simpan")),
+      el("p", { class: "muted", style: "margin-top:.5rem" }, "Mengetik API key tidak mengirim request. Uji koneksi dan impor model adalah aksi terpisah."));
+  }
+
+  function manageCard(p) {
+    const nama = el("input", { value: p.nama });
+    const endpoint = el("input", { value: p.endpoint || "", disabled: p.koneksi === "offline" });
+    const model = el("input", { value: p.model || "" });
+    const timeout = el("input", { type: "number", min: "1", max: "600", value: String(p.timeout_s) });
+    const conc = el("input", { type: "number", min: "1", max: "16", value: String(p.max_concurrency) });
+    const tin = el("input", { type: "number", min: "1", value: String(p.max_input_tokens) });
+    const tout = el("input", { type: "number", min: "1", value: String(p.max_output_tokens) });
+    const daily = el("input", { type: "number", min: "0", value: String(p.budget_daily_tokens) });
+    const monthly = el("input", { type: "number", min: "0", value: String(p.budget_monthly_tokens) });
+    const enabled = el("input", { type: "checkbox", checked: p.enabled });
+    const catatan = el("textarea", null, p.catatan || "");
+    const key = el("input", { type: "password", autocomplete: "new-password", placeholder: "API key baru" });
+    const save = async () => {
+      try {
+        await post("/nalar/providers/" + p.id, {
+          nama: nama.value.trim(), endpoint: endpoint.value.trim(), model: model.value.trim(),
+          catatan: catatan.value.trim(), enabled: enabled.checked,
+          timeout_s: aiNum(timeout, p.timeout_s), max_concurrency: aiNum(conc, p.max_concurrency),
+          max_input_tokens: aiNum(tin, p.max_input_tokens),
+          max_output_tokens: aiNum(tout, p.max_output_tokens),
+          budget_daily_tokens: aiNum(daily, p.budget_daily_tokens),
+          budget_monthly_tokens: aiNum(monthly, p.budget_monthly_tokens),
+        });
+        await refresh("Perubahan provider disimpan.");
+      } catch (e) { setStatus(e.message, true); }
+    };
+    const rotate = async () => {
+      if (!key.value) { setStatus("Isi API key baru lebih dulu.", true); return; }
+      try {
+        await post("/nalar/providers/" + p.id + "/key", { api_key: key.value });
+        key.value = "";
+        await refresh("API key diganti. Nilai lama tidak dapat dipulihkan.");
+      } catch (e) { setStatus(e.message, true); }
+    };
+    const clearKey = async () => {
+      if (!confirm("Hapus API key provider ini?")) return;
+      try {
+        await post("/nalar/providers/" + p.id + "/key", { clear: true });
+        await refresh("API key dihapus.");
+      } catch (e) { setStatus(e.message, true); }
+    };
+    const test = async () => {
+      try {
+        const r = await post("/nalar/providers/" + p.id + "/test", {});
+        await refresh("Uji koneksi: " + r.status +
+          (r.mode === "mock" ? " (mock lokal, tanpa jaringan)" : " (jaringan)") +
+          (r.pesan ? " — " + r.pesan : ""));
+      } catch (e) { setStatus(e.message, true); }
+    };
+    const discover = async () => {
+      setStatus("Mengimpor katalog model…");
+      try {
+        const r = await post("/nalar/providers/" + p.id + "/discover", {});
+        await refresh("Katalog " + r.mode + ": +" + r.ditambah + " baru, " +
+          r.diperbarui + " diperbarui, " + r.tidak_tersedia + " ditandai tidak tersedia.");
+      } catch (e) { setStatus(e.message, true); }
+    };
+    const remove = async () => {
+      if (!confirm("Hapus penyedia " + p.nama + "? Model dan riwayat analisis tetap tersimpan.")) return;
+      try {
+        await api("/nalar/providers/" + p.id, { method: "DELETE" }).then(readJson);
+        selectedId = null;
+        await refresh("Provider dihapus (soft delete).");
+      } catch (e) { setStatus(e.message, true); }
+    };
+    return card("Kelola penyedia: " + p.nama,
+      el("p", { class: "muted" }, "slug: " + p.slug + " · koneksi: " + p.koneksi +
+        " · auth: " + p.auth_mode + " · key: " + (p.key_fingerprint || "belum dipasang")),
+      el("div", { class: "grid" },
+        el("div", null, el("label", null, "Nama"), nama),
+        el("div", null, el("label", null, "Base URL"), endpoint),
+        el("div", null, el("label", null, "Model fallback"), model),
+        el("div", null, el("label", null, "Timeout"), timeout),
+        el("div", null, el("label", null, "Concurrency"), conc),
+        el("div", null, el("label", null, "Token input"), tin),
+        el("div", null, el("label", null, "Token output"), tout),
+        el("div", null, el("label", null, "Anggaran/hari"), daily),
+        el("div", null, el("label", null, "Anggaran/bulan"), monthly)),
+      el("label", { style: "margin-top:.5rem" }, catatan),
+      el("label", null, enabled, " Aktif"),
+      el("div", { class: "row", style: "margin-top:.5rem" },
+        el("button", { onclick: save }, "Simpan perubahan"),
+        el("button", { class: "ghost", onclick: test }, "Uji koneksi"),
+        el("button", { class: "ghost", onclick: discover }, "Impor model"),
+        el("button", { class: "ghost", onclick: remove }, "Hapus provider")),
+      el("h2", { style: "margin-top:.75rem" }, "Ganti API key"),
+      el("div", { class: "row" }, key, el("button", { class: "ghost", onclick: rotate }, "Ganti key"),
+        el("button", { class: "ghost", onclick: clearKey }, "Hapus key")));
+  }
+
+  function modelsCard(p) {
+    const q = el("input", { placeholder: "Cari model…", value: modelQuery });
+    const search = async () => {
+      modelQuery = q.value.trim();
+      try { await loadModels(); paint(); } catch (e) { setStatus(e.message, true); }
+    };
+    const rows = models.map((m) => [
+      el("span", null, m.model_id, m.default ? el("span", { class: "badge ok", style: "margin-left:.35rem" }, "default") : null),
+      m.display_name,
+      Object.keys(m.capabilities || {}).join(", ") || "tidak diketahui",
+      m.context_window == null ? "tidak diketahui" : String(m.context_window),
+      m.input_price == null && m.output_price == null ? "tidak diketahui"
+        : (m.input_price == null ? "?" : m.input_price) + " / " + (m.output_price == null ? "?" : m.output_price),
+      el("span", { class: "badge " + (m.available ? "ok" : "idle") }, m.available ? "tersedia" : "tidak tersedia"),
+      m.source,
+      m.available && !m.default ? el("button", { class: "ghost", onclick: async () => {
+        try {
+          await post("/nalar/providers/" + p.id + "/default", { model_id: m.model_id });
+          await refresh("Model default diganti tanpa restart: " + m.model_id);
+        } catch (e) { setStatus(e.message, true); }
+      } }, "Jadikan default") : "—",
+    ]);
+    const manualId = el("input", { placeholder: "model-id-persis" });
+    const manualName = el("input", { placeholder: "nama tampilan (opsional)" });
+    const manualContext = el("input", { type: "number", min: "1", placeholder: "context window" });
+    const manualIn = el("input", { type: "number", min: "0", step: "any", placeholder: "harga input" });
+    const manualOut = el("input", { type: "number", min: "0", step: "any", placeholder: "harga output" });
+    const caps = AI_CAPS.map(([value, label]) => [value, el("input", { type: "checkbox" }), label]);
+    const addManual = async () => {
+      if (!manualId.value.trim()) { setStatus("Model ID wajib diisi.", true); return; }
+      const capabilities = {};
+      for (const [value, box] of caps) if (box.checked) capabilities[value] = true;
+      try {
+        await post("/nalar/providers/" + p.id + "/models", {
+          model_id: manualId.value.trim(), display_name: manualName.value.trim(),
+          capabilities,
+          context_window: manualContext.value === "" ? null : aiNum(manualContext, null),
+          input_price: manualIn.value === "" ? null : aiNum(manualIn, null),
+          output_price: manualOut.value === "" ? null : aiNum(manualOut, null),
+        });
+        await refresh("Model manual ditambahkan: " + manualId.value.trim());
+      } catch (e) { setStatus(e.message, true); }
+    };
+    const resync = async () => {
+      setStatus("Menyinkronkan katalog…");
+      try {
+        const r = await post("/nalar/providers/" + p.id + "/discover", {});
+        await refresh("Katalog disinkronkan ulang (" + r.mode + ").");
+      } catch (e) { setStatus(e.message, true); }
+    };
+    return card("Katalog model: " + p.nama,
+      el("p", { class: "muted" }, "Sinkronisasi terakhir: " + fmtDate(catalogSynced) +
+        " · metadata tidak diketahui tidak ditebak dari nama model."),
+      el("div", { class: "row" }, q,
+        el("button", { class: "ghost", onclick: search }, "Cari"),
+        el("button", { class: "ghost", onclick: resync }, "Sinkronkan ulang")),
+      table(["Model ID", "Nama", "Kemampuan", "Context", "Harga in/out", "Status", "Sumber", ""],
+        rows, "Belum ada model. Impor atau tambah manual."),
+      el("h2", { style: "margin-top:.75rem" }, "Tambah model manual"),
+      el("div", { class: "grid" },
+        el("div", null, el("label", null, "Model ID"), manualId),
+        el("div", null, el("label", null, "Nama tampilan"), manualName),
+        el("div", null, el("label", null, "Context window"), manualContext),
+        el("div", null, el("label", null, "Harga input"), manualIn),
+        el("div", null, el("label", null, "Harga output"), manualOut)),
+      el("div", { class: "row", style: "margin-top:.5rem" },
+        ...caps.map(([, box, label]) => el("label", null, box, " " + label))),
+      el("div", { class: "row", style: "margin-top:.5rem" },
+        el("button", { onclick: addManual }, "Tambah model manual")));
+  }
+
+  function usageCard() {
+    if (!usage) return card("Pemakaian AI", el("p", { class: "muted" }, "Memuat…"));
+    const rows = usage.per_model.map((m) => [m.provider, m.model, m.request, m.gagal,
+      m.token_in, m.token_out]);
+    return card("Pemakaian AI (30 hari, data aktual)",
+      el("p", { class: "muted" }, "Request: " + usage.request + " · gagal: " + usage.gagal +
+        " · token in/out: " + usage.token_in + "/" + usage.token_out +
+        " · P50 " + usage.p50_ms + " ms · P95 " + usage.p95_ms + " ms"),
+      table(["Provider", "Model", "Request", "Gagal", "Token in", "Token out"], rows,
+        "Belum ada pemakaian"));
+  }
+
+  function egressCard() {
+    const box = el("input", { type: "checkbox", checked: egress });
+    box.addEventListener("change", async () => {
+      if (box.checked && !confirm("Aktifkan uji egress jaringan provider? Hanya admin, hanya endpoint tersimpan, dan bukan mode simulasi.")) {
+        box.checked = false; return;
+      }
+      try {
+        await post("/nalar/egress-test", { allow: box.checked });
+        await loadProviders();
+        paint();
+        setStatus(box.checked ? "Uji egress diizinkan." : "Uji egress ditutup.");
+      } catch (e) { setStatus(e.message, true); }
+    });
+    return card("Gate egress provider",
+      el("p", { class: "muted" }, "Terpisah dari SSRF crawler. Mode simulasi tetap zero-network. Impor katalog dan uji koneksi memakai mock selama gate tertutup."),
+      el("label", null, box, " Izinkan uji jaringan provider (admin)"));
+  }
+
+  function paint() {
+    const p = selected();
+    app.replaceChildren(
+      el("h1", null, "Pengaturan — Kecerdasan Buatan"),
+      status,
+      egressCard(),
+      card("Penyedia terdaftar", table(
+        ["#", "Nama", "Koneksi", "Base URL", "API key", "Status", "Katalog", "Uji terakhir", ""],
+        providerRows(), "Belum ada provider")),
+      p ? manageCard(p) : null,
+      p ? modelsCard(p) : null,
+      createCard(),
+      usageCard());
+  }
+
+  try {
+    await Promise.all([loadProviders(), loadUsage()]);
+  } catch (e) { setStatus(e.message, true); }
+  paint();
 }
 
 async function init() {

@@ -212,7 +212,7 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
             ai_dict = {"status": "diabaikan", "provider": provider_slug,
                        "alasan": "skor deterministik di luar zona abu-abu (hemat biaya)"}
         else:
-            from .ai import get_provider
+            from .ai import provider_from_row
             from .ai_budget import reserve_daily_tokens
             # ponytail: conservative admission units, not verified vendor billing;
             # charge full reservation even timeout/rollback, never refund.
@@ -225,10 +225,16 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
                     ai_dict = {"status": "diabaikan", "provider": provider_slug,
                                "alasan": "anggaran tidak cukup untuk reservasi penuh"}
                 else:
-                    provider = get_provider(provider_slug, settings)
-                    res = provider.classify(data.get("judul", ""), data.get("teks", ""),
-                                            max_chars=settings.ai_max_chars)
-                    ai_dict = res.as_dict()
+                    model_row = db.get(SystemSetting, "ai.model")
+                    model_id = (model_row.value if model_row else "") or prov_row.model
+                    provider = provider_from_row(prov_row, model_id, settings)
+                    if not provider.available():
+                        ai_dict = {"status": "diabaikan", "provider": provider_slug,
+                                   "alasan": "API key provider belum dipasang"}
+                    else:
+                        res = provider.classify(data.get("judul", ""), data.get("teks", ""),
+                                                max_chars=settings.ai_max_chars)
+                        ai_dict = res.as_dict()
                     ai_dict["reserved_tokens"] = reserved
                     ai_dict["daily_charged"] = charged
             except Exception as e:  # noqa: BLE001

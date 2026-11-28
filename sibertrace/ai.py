@@ -171,13 +171,18 @@ class OllamaProvider(BaseProvider):
                         durasi_ms=int((time.monotonic() - t0) * 1000))
 
 
-class DeepSeekProvider(BaseProvider):
-    slug, nama, tipe = "deepseek", "DeepSeek (API)", "api"
+class OpenAICompatibleProvider(BaseProvider):
+    """Adapter generik untuk OpenAI-compatible API/gateway (termasuk 9Router)."""
+
+    slug, nama, tipe = "openai", "OpenAI-compatible", "api"
 
     def __init__(self, base_url: str, model: str, api_key: str, timeout: float = 60.0,
-                 max_output_tokens: int = 256):
-        self.base_url, self.model, self.api_key, self.timeout = base_url.rstrip("/"), model, api_key, timeout
+                 max_output_tokens: int = 256, slug: str = "openai", nama: str = ""):
+        self.base_url = base_url.rstrip("/")
+        self.model, self.api_key, self.timeout = model, api_key, timeout
         self.max_output_tokens = max_output_tokens
+        self.slug = slug
+        self.nama = nama or self.nama
 
     def available(self) -> bool:
         return bool(self.api_key)
@@ -194,7 +199,8 @@ class DeepSeekProvider(BaseProvider):
                                                {"role": "user", "content": user}],
                                  "response_format": {"type": "json_object"},
                                   "temperature": 0, "max_tokens": self.max_output_tokens},
-                           timeout=self.timeout, trust_env=False)
+                           timeout=self.timeout, trust_env=False,
+                           follow_redirects=False)
             r.raise_for_status()
             data = r.json()
             content = (data.get("choices") or [{}])[0].get("message", {}).get("content") or "{}"
@@ -202,7 +208,7 @@ class DeepSeekProvider(BaseProvider):
                     (data.get("usage") or {}).get("completion_tokens", 0)
         except Exception as e:  # noqa: BLE001
             return AIResult(status="error", provider=self.slug, model=self.model,
-                            alasan=f"DeepSeek tidak dapat dihubungi: {e}",
+                            alasan=f"provider tidak dapat dihubungi: {type(e).__name__}",
                             durasi_ms=int((time.monotonic() - t0) * 1000))
         try:
             payload = validate_ai_payload(_parse_json_block(content))
@@ -215,6 +221,15 @@ class DeepSeekProvider(BaseProvider):
                         alasan=payload["alasan"], evidence=payload["evidence"],
                         token_in=usage[0], token_out=usage[1],
                         durasi_ms=int((time.monotonic() - t0) * 1000))
+
+
+class DeepSeekProvider(OpenAICompatibleProvider):
+    slug, nama, tipe = "deepseek", "DeepSeek (API)", "api"
+
+    def __init__(self, base_url: str, model: str, api_key: str, timeout: float = 60.0,
+                 max_output_tokens: int = 256):
+        super().__init__(base_url, model, api_key, timeout, max_output_tokens,
+                         slug="deepseek", nama="DeepSeek (API)")
 
 
 class NetraProvider(BaseProvider):
@@ -249,3 +264,18 @@ def get_provider(slug: str, settings):
     if s == "netra":
         return NetraProvider()
     raise AIProviderError(f"provider AI tidak dikenal: {slug}")
+
+
+def provider_from_row(row, model_id: str, settings):
+    """Bangun adapter dari konfigurasi DB; api key didekripsi di sini saja."""
+    from .ai_providers import provider_key
+
+    if row.tipe == "offline" or row.koneksi == "offline":
+        return EchoProvider()
+    return OpenAICompatibleProvider(
+        base_url=row.endpoint,
+        model=model_id or row.model,
+        api_key=provider_key(settings, row),
+        timeout=min(float(row.timeout_s), settings.max_total_seconds),
+        max_output_tokens=min(int(row.max_output_tokens), settings.ai_max_output_tokens),
+        slug=row.slug, nama=row.nama)

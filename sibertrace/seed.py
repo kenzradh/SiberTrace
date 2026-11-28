@@ -54,18 +54,23 @@ def seed(db, settings: Settings, run_pipeline: bool = True) -> dict:
                   enabled=(profile == "simulasi")))
 
     db.add(AIProvider(slug="echo", nama="Echo (offline)", tipe="offline",
+                      koneksi="offline", auth_mode="none",
                       model="echo-rules", enabled=False, available=True,
                       catatan="Meniru keluaran AI dari aturan; untuk uji integrasi."))
     db.add(AIProvider(slug="ollama", nama="Ollama (lokal)", tipe="lokal",
+                      koneksi="lokal", auth_mode="none",
                       endpoint=settings.ollama_url, model=settings.ollama_model,
                       enabled=False, available=True,
                       catatan="Aktifkan bila Ollama berjalan dan RAM cukup (>=8 GB)."))
     db.add(AIProvider(slug="deepseek", nama="DeepSeek (API)", tipe="api",
+                      koneksi="openai", auth_mode="env",
+                      api_key_env=settings.deepseek_api_key_env,
                       endpoint=settings.deepseek_base_url, model=settings.deepseek_model,
                       enabled=False, available=bool(os.environ.get("DEEPSEEK_API_KEY")),
                       catatan="Biaya API; dibatasi anggaran token harian."))
-    db.add(AIProvider(slug="netra", nama="Netra Runtime", tipe="api", model="netra",
-                      enabled=False, available=False,
+    db.add(AIProvider(slug="netra", nama="Netra Runtime", tipe="api",
+                      koneksi="openai", auth_mode="env", api_key_env="NETRA_API_KEY",
+                      model="netra", enabled=False, available=False,
                       catatan="BELUM DIVERIFIKASI: endpoint & skema keluaran belum dikonfirmasi."))
 
     _set(db, "mode", "simulasi")
@@ -74,6 +79,8 @@ def seed(db, settings: Settings, run_pipeline: bool = True) -> dict:
     _set(db, "pipeline.concurrency", str(settings.pipeline_concurrency))
     _set(db, "pipeline.max_attempts", str(settings.pipeline_max_attempts))
     _set(db, "ai.provider", "none")
+    _set(db, "ai.model", "")
+    _set(db, "ai.egress_test", "false")
     # Persyaratan terpisah, semuanya terkunci.
     _set(db, "izin.jaringan", _json({"allowed": False, "allowed_by": None,
                                      "allowed_at": None, "catatan": "terkunci default"}))

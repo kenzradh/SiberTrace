@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from sibertrace.api import router
 from sibertrace.deps import get_user
+from sibertrace.routers.ai_providers import router as ai_providers_router
 from sibertrace.security import COOKIE_NAME, require_perm
 
 
@@ -54,7 +55,7 @@ def _inventory(routes):
     }
 
 
-ROUTES = _inventory(router.routes)
+ROUTES = _inventory([*router.routes, *ai_providers_router.routes])
 PROTECTED = [(method, path) for (method, path), (_, guards) in ROUTES.items() if guards]
 DENIED_ROLES = [
     (method, path, role)
