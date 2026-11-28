@@ -17,11 +17,11 @@ from sqlalchemy.orm import Session
 from . import integritas, mode_lock, tilik
 from .db import begin_immediate
 from .deps import get_db, get_user
-from .models import (ACTIVE_REPORT_STATUSES, CANDIDATE_STATUSES, OFFICIAL_STATUSES,
-                     REPORT_STATUSES, AIAnalysis, AuditLog, Candidate, DomainFact,
-                     Evidence, Investigation, Job, Report, ReportItem, Review,
-                     RiskScore, ScanResult, SecurityEvent, Source, SystemSetting, User,
-                     utcnow)
+from .models import (ACTIVE_REPORT_STATUSES, ALLOWED_TRANSITIONS, CANDIDATE_STATUSES,
+                     OFFICIAL_STATUSES, REPORT_STATUSES, AIAnalysis, AuditLog,
+                     Candidate, DomainFact, Evidence, Investigation, Job, Report,
+                     ReportItem, Review, RiskScore, ScanResult, SecurityEvent, Source,
+                     SystemSetting, User, utcnow)
 from .pipeline import (cancel_pipeline, process_jobs_once, start_pipeline)
 from .security import COOKIE_NAME, require_perm, require_user
 from .sidik import claim_candidate, release_candidate, transition
@@ -321,6 +321,7 @@ def candidate_detail(candidate_id: int, request: Request, db: Session = Depends(
             "simulasi": c.simulasi, "flag_kemiripan": c.flag_kemiripan,
             "catatan": c.catatan, "claimed_by": c.claimed_by,
             "created_at": c.created_at.isoformat() if c.created_at else None,
+            "allowed_transitions": sorted(ALLOWED_TRANSITIONS.get(c.status, set())),
         },
         "investigation": None if not inv else {
             "status": inv.status, "pipeline_version": inv.pipeline_version,

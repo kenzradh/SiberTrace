@@ -232,8 +232,10 @@ async function candidateDetail(id, review) {
         render();
       } catch (e) { msg.textContent = e.message; }
     } }, "Klaim kandidat");
-    const sel = el("select", null, ...["menunggu_validasi_manusia", "disetujui_dilaporkan",
-      "terindikasi_ilegal", "butuh_bukti_tambahan", "tidak_cukup_bukti", "ditolak", "duplikat"]
+    const sel = el("select", null, ...((d.candidate.allowed_transitions &&
+      d.candidate.allowed_transitions.length) ? d.candidate.allowed_transitions
+      : ["menunggu_validasi_manusia", "disetujui_dilaporkan", "terindikasi_ilegal",
+         "butuh_bukti_tambahan", "tidak_cukup_bukti", "ditolak", "duplikat"])
       .map((s) => el("option", { value: s }, s)));
     const alasan = el("input", { placeholder: "Alasan (wajib untuk ditolak/duplikat)" });
     const btn = el("button", { onclick: async () => {
@@ -296,7 +298,7 @@ async function pageJelajah(app) {
 }
 
 async function pageSidik(app) {
-  const d = await readJson(await api("/sidik/queue?per_page=50"));
+  const d = await readJson(await api("/sidik/queue?status=&per_page=50"));
   const detailHost = el("div");
   const showDetail = async (id) => {
     detailHost.replaceChildren(el("p", { class: "muted" }, "Memuat detail…"));
