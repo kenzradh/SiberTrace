@@ -265,11 +265,12 @@ def run_bukti(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
     teks = data.get("teks", "")
     dibuat = []
     full_text = f"URL: {cand.url_normatif}\nJudul: {data.get('judul', '')}\n\n{teks}"
-    h_text = hashlib.sha256(full_text.encode()).hexdigest()
+    stored_text = full_text[:10000]
+    h_text = hashlib.sha256(stored_text.encode()).hexdigest()
     if not _evidence_exists(db, cand, "teks"):
         db.add(Evidence(candidate_id=cand.id, jenis="teks",
                         judul=f"Teks publik: {data.get('judul', '')[:160]}",
-                        konten_text=full_text[:10000], hash_sha256=h_text,
+                        konten_text=stored_text, hash_sha256=h_text,
                         sumber=cand.url_normatif, metode=data.get("metode", "fixture"),
                         pipeline_version=PIPELINE_VERSION,
                         integrity_status="belum_diperiksa",
@@ -287,7 +288,7 @@ def run_bukti(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
         path.write_text(html, encoding="utf-8")
         h_html = hashlib.sha256(path.read_bytes()).hexdigest()
         db.add(Evidence(candidate_id=cand.id, jenis="snapshot_html",
-                        judul="Snapshot HTML", konten_path=str(path),
+                        judul="Snapshot HTML", konten_path=str(path.resolve()),
                         hash_sha256=h_html, sumber=cand.url_normatif,
                         metode="fixture" if mode == "simulasi" else "fetch",
                         pipeline_version=PIPELINE_VERSION,

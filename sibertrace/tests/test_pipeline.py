@@ -108,3 +108,44 @@ def test_recover_orphans(env):
     db.commit()
     n = recover_orphans(db)
     assert n >= 1
+
+
+def test_integritas_teks_lebih_10k_hash_valid(env):
+    from sibertrace.pipeline import run_bukti, _upsert_scan
+    from sibertrace.models import Evidence
+    from sibertrace.integritas import verify_evidence
+    settings, db = env
+    cid = _seed_one(db, settings)
+    cand = db.get(Candidate, cid)
+    _upsert_scan(db, cand, "sisir", {"teks": "x" * 12000, "judul": "Panjang"})
+    run_bukti(db, cand, None, settings, {})
+    db.commit()
+    evidence = db.query(Evidence).filter_by(candidate_id=cid, jenis="teks").one()
+    assert len(evidence.konten_text) == 10000
+    assert verify_evidence(db, evidence, data_dir=settings.data_dir)["status"] == "valid"
+
+
+def test_integritas_data_dir_relatif(env, tmp_path, monkeypatch):
+    from sibertrace.pipeline import run_bukti
+    from sibertrace.models import Evidence
+    from sibertrace.integritas import verify_evidence
+    settings, db = env
+    cid = _seed_one(db, settings)
+    cand = db.get(Candidate, cid)
+    monkeypatch.chdir(tmp_path)
+    settings.data_dir = "relative-data"
+    run_bukti(db, cand, None, settings, {cand.url_normatif: {"html": "<p>fixture</p>"}})
+    db.commit()
+    evidence = db.query(Evidence).filter_by(candidate_id=cid, jenis="snapshot_html").one()
+    assert verify_evidence(db, evidence, data_dir=settings.data_dir)["status"] == "valid"
+
+
+def test_import_batch_same_dedupe_key_consistent(env):
+    settings, db = env
+    result = import_urls(db, ["https://batch-fixture.example/path?a=1",
+                              "https://batch-fixture.example/path?a=2"])
+    assert result["ringkasan"]["dibuat"] == 1
+    assert result["ringkasan"]["duplikat"] == 1
+    first, second = result["hasil"]
+    assert first["candidate_id"] == second["candidate_id"]
+    assert db.get(Candidate, first["candidate_id"]) is not None
