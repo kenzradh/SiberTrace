@@ -45,14 +45,27 @@ def _flag(data: dict, field: str = "allowed") -> bool:
     return data.get(field) is True
 
 
+def _timestamp(raw) -> datetime | None:
+    if not isinstance(raw, str) or len(raw) < 19 or raw[10] != "T":
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
 def _ts_ok(data: dict) -> bool:
-    raw = data.get("allowed_at") or data.get("verified_at")
-    if not raw:
+    return _timestamp(data.get("allowed_at") or data.get("verified_at")) is not None
+
+
+def _schedule_ok(data: dict) -> bool:
+    start = _timestamp(data.get("start_submit"))
+    end = _timestamp(data.get("end_submit"))
+    if start is None or end is None:
         return False
     try:
-        datetime.fromisoformat(str(raw))
-        return True
-    except ValueError:
+        return start < end
+    except TypeError:  # campuran timestamp dengan/tanpa zona tidak dibandingkan.
         return False
 
 
@@ -66,9 +79,9 @@ def requirements(db: Session, target: str) -> dict:
     checks = {
         "izin_jaringan": _flag(network) and _ts_ok(network) and bool(network.get("allowed_by")),
         "izin_sumber": _flag(sumber) and _ts_ok(sumber) and bool(sumber.get("allowed_by")),
-        "jadwal_terbaca": bool(jadwal.get("start_submit")) and bool(jadwal.get("end_submit")),
     }
     if target == "kompetisi":
+        checks["jadwal_terbaca"] = _schedule_ok(jadwal)
         checks["verifikasi_aturan"] = (_flag(aturan, "verified") and _ts_ok(aturan)
                                        and bool(aturan.get("verified_by"))
                                        and bool(aturan.get("sumber")))
@@ -110,6 +123,6 @@ def network_allowed(db: Session, profile: str) -> bool:
     if effective_mode(db, profile) not in REAL_MODES:
         return False
     kill = db.get(SystemSetting, "network_kill_switch")
-    if kill is not None and kill.value == "true":
+    if kill is None or kill.value != "false":
         return False
     return _flag(_load_json(db, "izin.jaringan"))
