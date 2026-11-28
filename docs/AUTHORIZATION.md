@@ -24,6 +24,16 @@ Tanggal **2026-11-29**. Matriks menyalin literal [ROLE_PERMS](../sibertrace/mode
 | `tilik:read` | * | Ya | Ya | Ya |
 | `tilik:manage` | * | Tidak | Tidak | Ya |
 | `tilik:official` | * | Tidak | Tidak | Ya |
+| `rintis:read` | * | Ya | Tidak | Ya |
+| `rintis:write` | * | Ya | Tidak | Tidak |
+| `lacak:read` | * | Ya | Ya | Ya |
+| `lacak:write` | * | Ya | Tidak | Tidak |
+| `mata:read` | * | Ya | Ya | Ya |
+| `mata:write` | * | Ya | Tidak | Tidak |
+| `pantau:read` | * | Ya | Ya | Ya |
+| `pantau:manage` | * | Tidak | Tidak | Ya |
+| `operasi:read` | * | Ya | Ya | Ya |
+| `operasi:manage` | * | Ya | Tidak | Tidak |
 
 ## Pemetaan endpoint
 
@@ -47,6 +57,15 @@ Sumber [api.py](../sibertrace/api.py), [deps.py](../sibertrace/deps.py), [securi
 | Tilik: ringkasan, daftar, detail, riwayat, availability resmi | `tilik:read` |
 | Tilik: rintis, periksa, antrean, klaim, lepas, kirim, ambil cadangan | `tilik:manage` |
 | Tilik: impor hasil resmi atau panggil API resmi | `tilik:official` + gate `izin.tilik_api`/API aktif |
+| Rintis: baca ringkasan/domain/run/riwayat | `rintis:read` |
+| Rintis: run/jeda, izin sumber | run/jeda `rintis:write`; izin sumber `settings:write` |
+| Lacak: baca relasi/graph | `lacak:read` |
+| Lacak: analisis/review relasi | `lacak:write` |
+| Mata: baca/analisis visual | `mata:read` / `mata:write` |
+| Pantau: baca kasus/pantauan/notifikasi | `pantau:read` |
+| Pantau: kelola kasus/pantauan/jalankan | `pantau:manage` |
+| Operasi: baca daftar/detail | `operasi:read` |
+| Operasi: buat/siklus/status | `operasi:manage` |
 
 Ekspor GET memakai `lapor:read`, **bukan** khusus operator. Reviewer tidak otomatis boleh mengelola laporan; operator tidak otomatis boleh menjalankan pipeline/mengubah jaringan. Login/logout/me memiliki logika sesi sendiri; `/healthz` dan `/api/health` publik. Static frontend bukan batas otorisasi API.
 
@@ -79,6 +98,6 @@ Pencabutan izin mengembalikan mode efektif ke simulasi. Timestamp tanpa zona mas
 
 ## Bukti dan batas
 
-[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite snapshot ini **879 passed in 48.44s** pada 2026-11-29. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): 98 route API terlindungi (termasuk Rintis/Lacak/Pantau/Mata/Operasi/Tilik), 240 kombinasi role-ditolak, penolakan anonim/sesi expired/role tanpa izin. Browser smoke 12 halaman dan review independen batch lama selesai; review snapshot baru, E2E UI penuh, dan proxy deployment belum. Target nyata/AI eksternal sengaja tidak diuji.
+[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite snapshot ini **889 passed in 54.60s** pada 2026-11-29. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): 98 route API terlindungi (termasuk Rintis/Lacak/Pantau/Mata/Operasi/Tilik), 240 kombinasi role-ditolak, penolakan anonim/sesi expired/role tanpa izin, dan assertion least-privilege untuk grant sensitif. Review independen snapshot `86cb036` selesai; temuan Medium sudah diperbaiki dan diverifikasi lewat uji regresi. Browser smoke 12 halaman lulus; E2E UI penuh dan proxy deployment belum. Target nyata/AI eksternal sengaja tidak diuji.
 
 Sesi, backup dan permission DB sensitif. Ikuti [BACKUP-RESTORE](BACKUP-RESTORE.md); jangan masukkan kredensial/DB/token/bukti privat ke arsip publik.

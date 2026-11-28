@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import rintis
 from ..deps import get_db
-from ..models import SystemSetting, User
+from ..models import Source, SystemSetting, User, utcnow
 from ..rekam import audit
 from ..security import require_perm
 
@@ -111,7 +111,22 @@ def izin(slug: str, payload: dict, db: Session = Depends(get_db),
     else:
         row.value = json.dumps(data, ensure_ascii=False)
         row.updated_by = user.id
+    source_slug = "rintis_fixture" if slug == "fixture_domain" else "rintis_public"
+    source = db.scalar(select(Source).where(Source.slug == source_slug))
+    if source is None:
+        source = Source(slug=source_slug, nama=rintis.ADAPTER_INFO[slug].nama,
+                        jenis=rintis.ADAPTER_INFO[slug].jenis,
+                        kuota_harian=500)
+        db.add(source)
+    source.enabled = allowed
+    if allowed:
+        source.tanggal_periksa_ketentuan = utcnow()
+        source.ketentuan = (license_text or source.ketentuan
+                            or rintis.ADAPTER_INFO[slug].license)[:2000]
     audit(db, "rintis", "izin_sumber", subjek=slug,
-          detail={"allowed": allowed, "verified": verified}, user_id=user.id)
+          detail={"allowed": allowed, "verified": verified,
+                  "source_slug": source_slug, "enabled": source.enabled},
+          user_id=user.id)
     db.commit()
-    return {"slug": slug, "izin": data[slug]}
+    return {"slug": slug, "izin": data[slug],
+            "sumber": {"slug": source_slug, "enabled": source.enabled}}

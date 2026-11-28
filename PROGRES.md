@@ -1,10 +1,11 @@
 # Progres — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. **Belum selesai; belum competition-ready.** Suite
-snapshot ini **879 passed in 48.44s**, bukan penjumlahan tes paralel. Browser
+snapshot ini **889 passed in 54.60s**, bukan penjumlahan tes paralel. Browser
 smoke 12 rute PASS; wheel build dan migrasi fresh ke
-`0006_tilik_official_ref_unique` lulus. Review independen snapshot baru belum
-dijalankan. Detail status dan residual ada di
+`0006_tilik_official_ref_unique` lulus. Review independen commit `86cb036`
+selesai; remediasi enam Medium sudah diuji, verifikasi ulang reviewer belum.
+Detail status dan residual ada di
 [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
 
 ## Posisi saat ini
@@ -28,8 +29,9 @@ dijalankan. Detail status dan residual ada di
   belum diuji; budget per provider belum ditegakkan terpisah.
 - Tilik tetap lapisan dedup/prioritas/antrean/pengiriman manual. Dedupe memakai
   query terindeks; sidik konten disimpan setelah Sisir.
-- Benchmark 100k: dedupe 3,461 s, korelasi 6,984 s, 18.000 pasangan, RSS peak
-  776,8 MB, DB 81,43 MB. Dataset sintetis/tuned, bukan SLA.
+- Benchmark 100k: dedupe 3,368 s, korelasi 6,647 s, 18.000 pasangan, RSS peak
+  776,7 MB, DB 81,43 MB. Analisis Lacak memakai batch 2.000; RSS berasal dari
+  proses seed+analisis, bukan hanya analisis. Dataset sintetis/tuned, bukan SLA.
 - Ringkasan Kendali diagregasi SQL (121,6 ms pada 100k kandidat, run
   2026-11-28).
 
@@ -37,7 +39,7 @@ dijalankan. Detail status dan residual ada di
 
 | Scope | Acceptance tersisa |
 |---|---|
-| P9/rilis | Review independen snapshot final; commit/push; persetujuan akhir. |
+| P9/rilis | Verifikasi ulang reviewer atas remediasi Medium; commit/push; persetujuan akhir. |
 | Sumber nyata | Integrasi Rintis publik, crawling investigasi, izin/ketentuan. |
 | AI | Provider 9Router/DeepSeek/Ollama nyata, billing continuity, budget per provider. |
 | Tilik | Pemecahan penuh `tilik.py` menjadi paket; race multi-host/PostgreSQL. |

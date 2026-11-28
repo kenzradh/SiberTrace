@@ -131,6 +131,10 @@ def create_watch(db: Session, payload: dict, settings, user_id: int | None = Non
         ok, reason = filter_domain(host)
         if not ok:
             raise PantauError(reason)
+        # Host-only boleh dibuat sebelum kandidat ada; bila sudah ada, ikat
+        # sekarang agar pemeriksaan status resmi langsung berjalan.
+        cand = db.scalar(select(Candidate).where(
+            Candidate.host == host).order_by(Candidate.id))
     if case_id is not None:
         if type(case_id) is not int or db.get(PantauCase, case_id) is None:
             raise PantauError("kasus tidak ditemukan")
@@ -253,10 +257,21 @@ def _allowed_sources(db: Session, profile: str) -> tuple[bool, str]:
         return False, "jaringan/kill switch menolak pemeriksaan nyata"
     return True, "izin sumber dan jaringan tersedia"
 
+def _candidate_for_watch(db: Session, watch: PantauWatch) -> Candidate | None:
+    if watch.candidate_id is not None:
+        return db.get(Candidate, watch.candidate_id)
+    cand = db.scalar(select(Candidate).where(
+        Candidate.host == watch.host).order_by(Candidate.id))
+    if cand is not None:
+        watch.candidate_id = cand.id
+        watch.target_type = "kandidat"
+    return cand
+
 def run_check(db: Session, settings, watch: PantauWatch,
               user_id: int | None = None) -> dict:
     now = utcnow()
     mode = settings.profile
+    cand = _candidate_for_watch(db, watch)
     old_status = watch.official_block_status
     result = {"official_block_status": old_status, "mode": mode}
     status = "selesai"
@@ -266,17 +281,16 @@ def run_check(db: Session, settings, watch: PantauWatch,
         status = "terkunci"
         error = reason
         _notification(db, watch, "warn", "Pemeriksaan terkunci", reason)
-    elif mode != "simulasi" and watch.candidate_id is not None:
+    elif mode != "simulasi" and cand is not None:
         from .pipeline import start_pipeline
-        start_pipeline(db, [watch.candidate_id])
+        start_pipeline(db, [cand.id])
         status = "dijadwalkan"
         result["pipeline"] = "dijadwalkan"
     else:
-        cand = db.get(Candidate, watch.candidate_id) if watch.candidate_id else None
         if cand is None:
-            status = "tidak_ada"
-            _notification(db, watch, "warn", "Target hilang",
-                          f"Host {watch.host} tidak lagi ada di bank kandidat")
+            status = "belum_ada"
+            _notification(db, watch, "warn", "Target belum ada",
+                          f"Host {watch.host} belum ada di bank kandidat")
         else:
             evidence = db.scalar(select(func.count(Evidence.id)).where(
                 Evidence.candidate_id == cand.id)) or 0
@@ -319,8 +333,12 @@ def run_due(db: Session, settings, user_id: int | None = None,
         (PantauWatch.next_check_at.is_(None)) | (PantauWatch.next_check_at <= now))
         .order_by(PantauWatch.next_check_at, PantauWatch.id).limit(max(1, min(500, limit)))
     ).all()
+    before = db.scalar(select(func.count(PantauNotification.id))) or 0
     hasil = [run_check(db, settings, watch, user_id=user_id) for watch in rows]
-    return {"diperiksa": len(hasil), "hasil": hasil}
+    after = db.scalar(select(func.count(PantauNotification.id))) or 0
+    return {"diperiksa": len(hasil),
+            "terkunci": sum(1 for item in hasil if item["status"] == "terkunci"),
+            "notifikasi": max(0, after - before), "hasil": hasil}
 
 def notifications(db: Session, status: str | None = None, page: int = 1,
                   per_page: int = 50) -> dict:

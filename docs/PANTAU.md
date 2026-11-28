@@ -42,6 +42,10 @@ setiap pemeriksaan. Pause/resume/arsip dan baca notifikasi dicatat audit.
 duplikat, pause/resume/arsip, fallback status blokir dari Tilik, notifikasi,
 dan penolakan target ganda.
 
+Pemantauan host-only mengikat kandidat yang sudah ada pada host tersebut saat
+dibuat atau saat pemeriksaan berikutnya. Bila belum ada kandidat, status
+`belum_ada` dicatat, bukan klaim “target hilang”.
+
 Batas: pemeriksaan nyata tetap bergantung izin/ketentuan; baseline blokir hanya
 sekuat data resmi yang diimpor. Pause tidak menghentikan job pipeline yang
 sudah berjalan.

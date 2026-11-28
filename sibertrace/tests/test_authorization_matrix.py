@@ -19,7 +19,8 @@ from sibertrace.routers.tilik import router as tilik_router
 from sibertrace.security import COOKIE_NAME, require_perm
 
 
-# Independent policy oracle: do not derive expected access from production roles.
+# Expected policy snapshot reviewed by hand. Route guards are checked against
+# this table; least-privilege assertions below guard the sensitive grants.
 EXPECTED_ROLE_PERMS = {
     "admin": {"*"},
     "analyst": {"kendali:read", "jelajah:read", "jelajah:write", "pipeline:run",
@@ -154,6 +155,20 @@ def test_route_inventory_and_literal_policy(matrix_client):
     assert ROLE_PERMS == {role: perms for role, perms in EXPECTED_ROLE_PERMS.items()
                           if role != "unknown"}
     assert PROTECTED and DENIED_ROLES
+
+
+def test_sensitive_grants_stay_narrow():
+    from sibertrace.models import ROLE_PERMS
+
+    for role in ("analyst", "reviewer", "operator"):
+        assert "settings:write" not in ROLE_PERMS[role]
+    for role in ("analyst", "reviewer"):
+        assert not ({"lapor:manage", "tilik:manage", "tilik:official",
+                     "pantau:manage"} & ROLE_PERMS[role])
+    assert ROLE_PERMS["reviewer"].isdisjoint({"rintis:write", "lacak:write",
+                                              "mata:write", "operasi:manage"})
+    assert ROLE_PERMS["operator"].isdisjoint({"lacak:write", "operasi:manage",
+                                              "rintis:write"})
 
 
 @pytest.mark.parametrize("role", list(EXPECTED_ROLE_PERMS))

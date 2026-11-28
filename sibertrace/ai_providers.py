@@ -235,6 +235,11 @@ def check_connection(db, settings: Settings, provider: AIProvider) -> dict:
         return {"ok": False, "mode": "jaringan",
                 "status": "unauthorized" if status in (401, 403) else "gagal",
                 "pesan": str(e)[:200]}
+    except Exception as e:  # noqa: BLE001 - boundary must not 500 on transport
+        timeout = "timeout" in type(e).__name__.lower()
+        return {"ok": False, "mode": "jaringan",
+                "status": "timeout" if timeout else "gagal",
+                "pesan": f"koneksi provider gagal: {type(e).__name__}"[:200]}
 
 
 def discover(db, settings: Settings, provider: AIProvider) -> tuple[list[CatalogModel], str]:

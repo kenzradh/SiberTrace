@@ -46,8 +46,14 @@ tidak mengubah status Tilik atau status resmi secara otomatis.
 | `POST /api/lacak/analisis`, `/relations/{id}/review` | `lacak:write` |
 
 `analisis` menerima `candidate_ids` (maksimal 10.000) dan
-`min_relationship` 0..1. Tanpa `candidate_ids`, analisis memakai batch yang
-dimuat bertahap agar bank 100k tidak dimuat sekaligus.
+`min_relationship` 0..1. Tanpa `candidate_ids`, analisis memakai keyset batch
+**2.000 kandidat** (`LACAK_BATCH_SIZE`) agar bank 100k tidak diproses dalam satu
+daftar. Profil domain yang diblokir tetap dimuat sekali sebagai sisi pembanding.
+
+Analisis ulang mereset `review_status` ke `belum_direview` bila sinyal atau
+verdict berubah. Relasi yang tidak lagi dihasilkan pada analisis penuh ditandai
+`tidak_terkait`, skor/bukti dibersihkan, dan tidak tampil di Jaring; relasi tidak
+dihapus agar riwayat tetap dapat diaudit.
 
 ## Tes dan batas
 

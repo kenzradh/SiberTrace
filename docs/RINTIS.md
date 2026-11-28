@@ -10,7 +10,9 @@ tetap menjadi lapisan deduplikasi/antrean.
   Tidak ada jaringan. Data sintetis ditandai simulasi.
 - `public_mirror`: adapter lokal untuk pantulan publik yang sudah diunduh operator.
   **Terkunci** sampai admin mencatat izin, verifikasi, dan lisensi. Path dibatasi
-  ke `data_dir`; tanpa izin, run ditolak.
+  ke `data_dir`; default `data_dir/rintis_mirror.json`, atau `params.path` di
+  dalam `data_dir`. Tanpa izin, run ditolak. `fixture_domain` hanya untuk profil
+  simulasi.
 - Tidak ada crawling situs judi, endpoint panitia, atau akun peserta lain.
 - Provider AI tidak dipakai untuk mengarang domain.
 
@@ -34,7 +36,13 @@ offset/max untuk siklus berikutnya tanpa mengulang seluruh sumber.
 
 `POST /api/rintis/sumber/{slug}/izin` (admin) menyimpan
 `{allowed, verified, license, catatan}`. `allowed=true` mensyaratkan
-`verified=true` dan lisensi tidak kosong. Izin dicatat di Rekam.
+`verified=true` dan lisensi tidak kosong. Izin juga mengaktifkan baris `Source`
+`rintis_public` dan mengisi tanggal periksa ketentuan, sehingga run berikutnya
+tidak tertahan `enabled=false`. Izin dicatat di Rekam.
+
+Kegagalan impor per URL diteruskan apa adanya: `dibuat` dihitung diterima,
+`duplikat` hanya bila kandidat memang sudah ada, sedangkan `invalid` dan
+`kuota_tercapai` dihitung ditolak dengan alasan sebenarnya.
 
 ## API
 
@@ -47,8 +55,9 @@ offset/max untuk siklus berikutnya tanpa mengulang seluruh sumber.
 ## Tes dan batas
 
 `test_rintis_lacak_pantau.py` menguji penemuan fixture, provenance, duplikat,
-penolakan path di luar izin, dan adaptor terkunci. `test_mata_operasi.py` menguji
-Rintis di dalam siklus Operasi.
+penolakan path di luar izin, adaptor terkunci, izin yang membuka Source +
+`public_mirror` lokal, dan kuota yang dilaporkan ditolak. `test_mata_operasi.py`
+menguji Rintis di dalam siklus Operasi.
 
 Batas: integrasi sumber publik nyata belum diuji dan tetap terkunci sampai
 izin/ketentuan diverifikasi. Tanggal registrasi hanya diisi bila sumber

@@ -1,6 +1,6 @@
 # Audit Implementasi SiberTrace — v0.2
 
-Pembaruan **2026-11-29**. **Audit dan rilis belum selesai.** Suite final snapshot ini: **879 passed in 48.44s** (JUnit, run aktual, Python 3.14 lokal). Review independen batch lama selesai; review independen pada snapshot Rintis/Lacak/Pantau/Operasi **belum** dijalankan. Angka suite bukan penjumlahan laporan agent.
+Pembaruan **2026-11-29**. **Audit dan rilis belum selesai.** Suite final snapshot ini: **889 passed in 54.60s** (JUnit, run aktual, Python 3.14 lokal). Review independen commit `86cb036` selesai (RV-006, tanpa Critical/High, enam Medium dan enam Low); enam Medium sudah diperbaiki dan diuji, tetapi verifikasi ulang reviewer **belum** selesai. Angka suite bukan penjumlahan laporan agent.
 
 Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebuild. Workspace merupakan repositori Git; status commit/diff tidak diperiksa di sini. Klaim lama “bukan repositori git”, “26 tes final” dan “semua P0 selesai” dicabut.
 
@@ -25,10 +25,10 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 | P1-LACAK | Korelasi blokir resmi ↔ domain baru, skor terpisah, Jaring | SimHash/LSH, label, host, registrant, bukti; graph + review manusia. Teruji offline; relasi bukan bukti hukum. |
 | P1-PANTAU | Kasus/watchlist/riwayat/status/jadwal/notifikasi/pause/arsip/audit | Teruji offline. Pemeriksaan dipicu eksplisit/Operasi, bukan scheduler latar mandiri; jaringan nyata tunduk izin. |
 | P1-OPERASI | Satu bank, siklus Rintis→…→Pantau→serah terima | Teruji offline. Otomatis sampai Pantau; `sidik_tilik_lapor` hanya menghitung kesiapan, tidak menyetujui/mengirim/membuat laporan. |
-| P1-BENCH | Dedupe dan korelasi diukur terpisah 100–100k | 100k: dedupe 3,461 s; korelasi 6,984 s; 18.000 pasangan; RSS 776,8 MB; DB 81,43 MB. Dataset sintetis/tuned, bukan SLA. |
+| P1-BENCH | Dedupe dan korelasi diukur terpisah 100–100k | 100k: dedupe 3,368 s; korelasi 6,647 s; 18.000 pasangan; RSS 776,7 MB; DB 81,43 MB. Lacak memakai keyset batch 2.000; RSS termasuk seed. Dataset sintetis/tuned, bukan SLA. |
 | P1-TILIK-SPLIT | Tilik tidak menjadi satu modul besar | `tilik.py`/`tilik_official.py` + modul terpisah untuk Rintis/Lacak/Pantau/Mata/Operasi. Pemecahan penuh `tilik.py` menjadi paket ditunda; alasan dan residual dicatat di [STATUS-FITUR](docs/STATUS-FITUR.md). |
 | P1-INSTALL | Dependency lock, install dan migrasi fresh/upgrade | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS tanpa source asli PASS; versi 0.2.0. Lock registry dan fresh resolver belum. |
-| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch lama selesai; review snapshot Rintis/Lacak/Pantau/Operasi belum. CI GitHub Actions diverifikasi setelah push (test 3.11/3.13, browser, wheel); release workflow baru teruji saat tag. Belum competition-ready. |
+| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review independen commit `86cb036` selesai (RV-006): tanpa Critical/High, enam Medium dan enam Low; remediasi Medium belum diverifikasi ulang reviewer. CI GitHub Actions diverifikasi setelah push (test 3.11/3.13, browser, wheel); release workflow baru teruji saat tag. Belum competition-ready. |
 
 ## Pemetaan 13 modul
 
@@ -52,4 +52,4 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 
 [Ledger koordinator](.agent/coordinator/COMPLETION.md), [hasil pengujian](HASIL-PENGUJIAN.md), [status fitur](docs/STATUS-FITUR.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md), [backup/restore](docs/BACKUP-RESTORE.md), [9Router](docs/AI-9ROUTER.md).
 
-Review statis bukan reproduksi runtime. RED/GREEN historis berlaku pada snapshot yang disebut, bukan seluruh perubahan terbaru. Validasi snapshot ini: **879 passed in 48.44s**, head migrasi `0006_tilik_official_ref_unique`, **37 tabel**, wheel build lulus. Target nyata dan AI eksternal sengaja tidak diuji. Angka performa lama tidak menutup acceptance v0.2.
+Review statis bukan reproduksi runtime. RED/GREEN historis berlaku pada snapshot yang disebut, bukan seluruh perubahan terbaru. Validasi snapshot ini: **889 passed in 54.60s**, head migrasi `0006_tilik_official_ref_unique`, **37 tabel**, wheel build lulus. Target nyata dan AI eksternal sengaja tidak diuji. Angka performa lama tidak menutup acceptance v0.2.

@@ -49,7 +49,7 @@ Fixture pernah dipakai tuning; bukan held-out murni dan bukan estimasi akurasi d
 - Dedup rate 1.0; dedup internal dan konsistensi rerun lulus.
 - Durasi benchmark 0,82 detik, RAM peak 111,1 MB. Bukan P50/P95 pipeline,
   bukan benchmark AI eksternal.
-- Suite penuh: **879 passed, 0 failed, 48,442 s** (JUnit, Python 3.14.10 lokal,
+- Suite penuh: **889 passed, 0 failed, 54,598 s** (JUnit, Python 3.14.10 lokal,
   2026-11-29). Sebelumnya 672 passed; lihat [HASIL-PENGUJIAN](../HASIL-PENGUJIAN.md).
 
 ### Startup
@@ -93,15 +93,17 @@ sintetis, bukan data nyata.
 
 | Kandidat | Seed | Dedupe | Korelasi | Pasangan | RSS peak | DB |
 |---|---|---|---|---|---|---|
-| 100 | 0,05 s | 0,015 s | 0,013 s | 54 | 86,1 MB | <0,01 MB |
-| 1.000 | 0,18 s | 0,029 s | 0,053 s | 180 | 93,9 MB | <0,01 MB |
-| 10.000 | 1,95 s | 0,302 s | 0,578 s | 1.800 | 155,0 MB | 8,38 MB |
-| 100.000 | 22,78 s | 3,461 s | 6,984 s | 18.000 | 776,8 MB | 81,43 MB |
+| 100 | 0,06 s | 0,019 s | 0,018 s | 54 | 86,4 MB | <0,01 MB |
+| 1.000 | 0,17 s | 0,028 s | 0,047 s | 180 | 93,7 MB | <0,01 MB |
+| 10.000 | 1,76 s | 0,286 s | 0,531 s | 1.800 | 154,9 MB | 8,38 MB |
+| 100.000 | 21,58 s | 3,368 s | 6,647 s | 18.000 | 776,7 MB | 81,43 MB |
 
 Catatan:
 
-- RSS 100k di sini lebih tinggi dari `bench_scale` karena seluruh kandidat dan
-  rekaman dimuat dalam satu proses benchmark; bukan RSS aplikasi produksi.
+- RSS 100k di sini lebih tinggi dari `bench_scale` karena proses benchmark juga
+  men-seed seluruh kandidat dan rekaman; angka itu bukan RSS analisis Lacak
+  sendirian. Analisis penuh memakai keyset batch 2.000 kandidat, tetapi seed dan
+  identity map SQLAlchemy tetap membuat peak proses tinggi.
 - Dedupe memakai query SQL terindeks untuk URL persis, ternormalisasi, dan kunci
   kompetisi. Sidik konten disimpan setelah Sisir, sehingga tidak ada pemindaian
   teks berulang pada setiap pemeriksaan.

@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import hashlib
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from sibertrace import lacak, pantau, rintis, tilik
 from sibertrace.config import Settings
 from sibertrace.models import (Candidate, Domain, DomainFact, PantauNotification,
-                               ScanResult, TilikOfficialCheck, utcnow)
+                               ScanResult, Source, TilikOfficialCheck, utcnow)
 from sibertrace.urls import dedupe_key, normalize_url
 
 
@@ -116,6 +118,52 @@ def test_rintis_sumber_publik_terkunci_dan_path_dibatasi(env):
             rintis.RintisRun.adapter == "public_mirror")) is None
 
 
+def test_rintis_public_mirror_izin_membuka_sumber_dan_kuota(env):
+    settings, app, client = env
+    mirror = Path(settings.data_dir) / "rintis_mirror.json"
+    mirror.parent.mkdir(parents=True, exist_ok=True)
+    mirror.write_text(json.dumps({"domains": [
+        {"host": "rintis-mirror-baru.id", "source_ref": "mirror:1",
+         "license": "lisensi-uji", "registration_date": "2026-11-02"}]}),
+        encoding="utf-8")
+
+    response = _post(client, "/api/rintis/sumber/public_mirror/izin", {
+        "allowed": True, "verified": True, "license": "lisensi-uji"})
+    assert response.status_code == 200, response.text
+    assert response.json()["sumber"] == {
+        "slug": "rintis_public", "enabled": True}
+
+    response = _post(client, "/api/rintis/run", {
+        "adapter": "public_mirror", "queue": False})
+    assert response.status_code == 200, response.text
+    hasil = response.json()
+    assert hasil["status"] == "selesai"
+    assert hasil["diterima"] == 1
+    assert hasil["ditolak"] == 0
+    with app.state.session_factory() as db:
+        source = db.scalar(select(Source).where(Source.slug == "rintis_public"))
+        assert source.enabled is True
+        assert source.tanggal_periksa_ketentuan is not None
+        assert db.scalar(select(Candidate.id).where(
+            Candidate.host == "rintis-mirror-baru.id")) is not None
+        source.kuota_harian = 0
+        db.commit()
+
+    mirror.write_text(json.dumps({"domains": [
+        {"host": "rintis-mirror-baru.id", "source_ref": "mirror:1"},
+        {"host": "rintis-mirror-kuota.id", "source_ref": "mirror:2"}]}),
+        encoding="utf-8")
+    hasil = _post(client, "/api/rintis/run", {
+        "adapter": "public_mirror", "queue": False}).json()
+    assert hasil["diterima"] == 0
+    assert hasil["ditolak"] == 1
+    with app.state.session_factory() as db:
+        check = db.scalar(select(rintis.RintisCheck).where(
+            rintis.RintisCheck.host == "rintis-mirror-kuota.id"))
+        assert check.status == "ditolak"
+        assert "kuota" in check.reason
+
+
 def test_lacak_skor_terpisah_dan_jaring_berbukti(env):
     _, app, _ = env
     text = "slot gacor deposit minimum withdraw cepat bonus member baru"
@@ -166,6 +214,107 @@ def test_lacak_skor_terpisah_dan_jaring_berbukti(env):
             "kandidat", "diblokir_resmi"}
         assert any(edge["from"] == baru.id and edge["to"] == blocked.id
                    for edge in graph["edges"])
+
+
+def test_lacak_review_direset_saat_bukti_berubah_dan_relasi_usang(env):
+    _, app, _ = env
+    text = "slot gacor deposit minimum withdraw cepat bonus member baru"
+    with app.state.session_factory() as db:
+        blocked, _ = _add_candidate(
+            db, "lacak-review-asli.com", text=text, title_hash="judul-review",
+            fingerprint=tilik.content_fingerprint(text))
+        baru, rec = _add_candidate(
+            db, "lacak-review-baru.id", text=text, title_hash="judul-review",
+            fingerprint=tilik.content_fingerprint(text))
+        db.add(TilikOfficialCheck(candidate_id=blocked.id, url=blocked.url_asli,
+                                  status_verifikasi_resmi="ditolak",
+                                  status_duplikasi_global="tidak_duplikat",
+                                  sumber="panitia-uji", external_ref="review-1"))
+        db.commit()
+
+        lacak.analyze(db, persist=True)
+        rel = db.scalar(select(lacak.LacakRelation).where(
+            lacak.LacakRelation.candidate_id == baru.id,
+            lacak.LacakRelation.blocked_candidate_id == blocked.id))
+        assert rel is not None
+        rel.review_status = "dikonfirmasi"
+        baru.title_hash = ""
+        rec.content_fingerprint = ""
+        db.execute(delete(ScanResult).where(ScanResult.candidate_id == baru.id))
+        db.commit()
+
+        lacak.analyze(db, persist=True)
+        db.refresh(rel)
+        assert rel.review_status == "belum_direview"
+        assert all(s["kode"] != "judul_sama"
+                   for s in json.loads(rel.signals))
+
+        db.execute(delete(TilikOfficialCheck).where(
+            TilikOfficialCheck.candidate_id == blocked.id))
+        db.commit()
+        hasil = lacak.analyze(db, persist=True)
+        assert hasil["usang"] >= 1
+        db.refresh(rel)
+        assert rel.verdict == "tidak_terkait"
+        assert rel.review_status == "belum_direview"
+        assert rel.signal_groups == 0
+        assert db.scalar(select(lacak.LacakEvidence.id).where(
+            lacak.LacakEvidence.relation_id == rel.id)) is None
+
+
+def test_lacak_analisis_memakai_batch_keyset(env, monkeypatch):
+    _, app, _ = env
+    with app.state.session_factory() as db:
+        blocked, _ = _add_candidate(db, "lacak-batch-asli.com")
+        db.add(TilikOfficialCheck(candidate_id=blocked.id, url=blocked.url_asli,
+                                  status_verifikasi_resmi="ditolak",
+                                  status_duplikasi_global="tidak_duplikat",
+                                  sumber="panitia-uji", external_ref="batch-1"))
+        for i in range(4):
+            _add_candidate(db, f"lacak-batch-{i}.id")
+        db.commit()
+
+        calls = []
+        original = lacak._profiles
+
+        def counted(db_, rows, blocked_):
+            calls.append(len(rows))
+            return original(db_, rows, blocked_)
+
+        monkeypatch.setattr(lacak, "_profiles", counted)
+        monkeypatch.setattr(lacak, "LACAK_BATCH_SIZE", 2)
+        lacak.analyze(db, persist=False)
+        assert calls[0] == 1
+        assert max(calls[1:]) == 2
+        assert calls[1:].count(2) >= 2
+
+
+def test_pantau_host_only_mengikat_kandidat_yang_sudah_ada(env):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        cand = db.scalar(select(Candidate).where(Candidate.host == "gamblax.co.id"))
+        assert cand is not None
+        watch = pantau.create_watch(
+            db, {"host": "gamblax.co.id", "interval_hours": 2}, settings)
+        assert watch.candidate_id == cand.id
+        assert watch.target_type == "kandidat"
+        db.add(TilikOfficialCheck(candidate_id=cand.id, url=cand.url_asli,
+                                  status_verifikasi_resmi="ditolak",
+                                  status_duplikasi_global="tidak_duplikat",
+                                  sumber="panitia-uji", external_ref="host-1"))
+        db.commit()
+        hasil = pantau.run_check(db, settings, watch)
+        assert hasil["status"] == "selesai"
+        assert hasil["result"]["kandidat_id"] == cand.id
+        assert hasil["result"]["perubahan_status"] is True
+
+        kosong = pantau.create_watch(
+            db, {"host": "belum-ada-pantau.id", "interval_hours": 2}, settings)
+        hasil = pantau.run_check(db, settings, kosong)
+        assert hasil["status"] == "belum_ada"
+
+        dijalankan = pantau.run_due(db, settings)
+        assert "terkunci" in dijalankan and "notifikasi" in dijalankan
 
 
 def test_pantau_jadwal_notifikasi_pause_arsip_dan_audit(env):

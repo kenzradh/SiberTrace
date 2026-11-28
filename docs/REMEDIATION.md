@@ -1,6 +1,6 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-29**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **879 passed in 48.44s** (snapshot ini); bukan penutupan seluruh scope. Status per fitur ada di [STATUS-FITUR](STATUS-FITUR.md).
+Tanggal **2026-11-29**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **889 passed in 54.60s** (snapshot ini); bukan penutupan seluruh scope. Status per fitur ada di [STATUS-FITUR](STATUS-FITUR.md).
 
 Pembaruan setelah review independen: tiga bug integrasi direproduksi dan diperbaiki
 (double-charge AI, finalisasi investigasi recovery batal, downgrade laporan terkirim).

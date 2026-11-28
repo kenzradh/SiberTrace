@@ -330,73 +330,139 @@ def _matches(db: Session, blocked: dict[int, _Profile],
             pairs[(cid, bid)] = signals
     return pairs
 
+LACAK_BATCH_SIZE = 2000
+
+def _candidate_batches(db: Session, blocked: set[int],
+                       candidate_ids: list[int] | None):
+    if candidate_ids is not None:
+        rows = db.scalars(select(Candidate).where(
+            Candidate.id.in_(candidate_ids))).all()
+        rows = [c for c in rows if c.id not in blocked]
+        if rows:
+            yield rows
+        return
+    last = 0
+    while True:
+        rows = db.scalars(select(Candidate).where(
+            Candidate.id > last, ~Candidate.id.in_(blocked))
+            .order_by(Candidate.id).limit(LACAK_BATCH_SIZE)).all()
+        if not rows:
+            return
+        last = rows[-1].id
+        yield rows
+
+def _signature(signals: list[dict]) -> list[str]:
+    return sorted(json.dumps(s, sort_keys=True, ensure_ascii=False)
+                  for s in signals)
+
+def _stale_relations(db: Session, produced: set[tuple[int, int]],
+                     keep_ids: set[int] | None = None) -> int:
+    stale = []
+    for rel in db.scalars(select(LacakRelation)).all():
+        if keep_ids is not None and rel.id not in keep_ids:
+            continue
+        if (rel.candidate_id, rel.blocked_candidate_id) in produced:
+            continue
+        stale.append(rel)
+    if not stale:
+        return 0
+    ids = [rel.id for rel in stale]
+    for part in _chunks(ids):
+        db.execute(delete(LacakEvidence).where(
+            LacakEvidence.relation_id.in_(part)))
+    for rel in stale:
+        rel.verdict = "tidak_terkait"
+        rel.relationship_score = 0.0
+        rel.risk_score = 0.0
+        rel.evidence_score = 0.0
+        rel.signal_groups = 0
+        rel.signals = "[]"
+        rel.explanation = json.dumps(
+            ["relasi tidak lagi didukung oleh analisis terbaru"],
+            ensure_ascii=False)
+        rel.review_status = "belum_direview"
+        rel.updated_at = utcnow()
+    return len(stale)
+
 def analyze(db: Session, candidate_ids: list[int] | None = None,
             blocked_candidate_ids: list[int] | None = None,
             min_relationship: float = 0.20, persist: bool = True,
             user_id: int | None = None) -> dict:
+    full_scope = candidate_ids is None and blocked_candidate_ids is None
     blocked_set = set(blocked_candidate_ids) if blocked_candidate_ids is not None \
         else blocked_ids(db)
+    result = {"pasangan": 0, "terkait_kuat": 0, "perlu_review": 0,
+              "tidak_terkait": 0, "relasi": []}
     if not blocked_set:
-        return {"pasangan": 0, "terkait_kuat": 0, "perlu_review": 0,
-                "tidak_terkait": 0, "catatan": "belum ada blokir resmi"}
-    if candidate_ids is not None:
-        rows = db.scalars(select(Candidate).where(Candidate.id.in_(candidate_ids))).all()
-    else:
-        rows = db.scalars(select(Candidate).where(
-            ~Candidate.id.in_(blocked_set))).all()
-    rows = [c for c in rows if c.id not in blocked_set]
+        result["catatan"] = "belum ada blokir resmi"
+        if persist:
+            result["usang"] = _stale_relations(db, set()) if full_scope else 0
+            audit_fn(db, "lacak", "analisis_korelasi", subjek="dataset",
+                     detail={"pasangan": 0}, user_id=user_id)
+            db.commit()
+        return result
     blocked_rows = db.scalars(select(Candidate).where(
         Candidate.id.in_(blocked_set))).all()
     source_profiles = _profiles(db, blocked_rows, blocked_set)
-    new_profiles = _profiles(db, rows, blocked_set)
-    pairs = _matches(db, source_profiles, new_profiles)
-    result = {"pasangan": 0, "terkait_kuat": 0, "perlu_review": 0,
-              "tidak_terkait": 0, "relasi": []}
-    for (cid, bid), signals in pairs.items():
-        target = new_profiles[cid]
-        source = source_profiles[bid]
-        score = _score(signals, source, target)
-        if score["relationship_score"] < min_relationship:
-            continue
-        result["pasangan"] += 1
-        result[score["verdict"]] = result.get(score["verdict"], 0) + 1
-        if persist:
-            rel = db.scalar(select(LacakRelation).where(
-                LacakRelation.candidate_id == cid,
-                LacakRelation.blocked_candidate_id == bid))
-            if rel is None:
-                rel = LacakRelation(candidate_id=cid, blocked_candidate_id=bid)
-                db.add(rel)
-                db.flush()
-            rel.verdict = score["verdict"]
-            rel.relationship_score = score["relationship_score"]
-            rel.risk_score = score["risk_score"]
-            rel.evidence_score = score["evidence_score"]
-            rel.signal_groups = score["signal_groups"]
-            rel.signals = json.dumps(signals, ensure_ascii=False)
-            rel.explanation = json.dumps(score["explanation"], ensure_ascii=False)
-            rel.updated_at = utcnow()
-            db.execute(delete(LacakEvidence).where(
-                LacakEvidence.relation_id == rel.id))
-            for signal in signals:
-                db.add(LacakEvidence(
-                    relation_id=rel.id, jenis=signal["kode"],
-                    rujukan=signal["rujukan"], detail=signal["detail"],
-                    hash_sha256=hashlib.sha256(
-                        f"{cid}:{bid}:{signal['kode']}:{signal['rujukan']}".encode()
-                    ).hexdigest()))
-            result["relasi"].append(serialize_relation(db, rel))
-        else:
-            result["relasi"].append({
-                "candidate_id": cid, "blocked_candidate_id": bid,
-                "url": target.candidate.url_normatif,
-                "url_diblokir": source.candidate.url_normatif,
-                "signals": signals, **score})
+    produced: set[tuple[int, int]] = set()
+    for rows in _candidate_batches(db, blocked_set, candidate_ids):
+        new_profiles = _profiles(db, rows, blocked_set)
+        for (cid, bid), signals in _matches(
+                db, source_profiles, new_profiles).items():
+            target = new_profiles[cid]
+            source = source_profiles[bid]
+            score = _score(signals, source, target)
+            if score["relationship_score"] < min_relationship:
+                continue
+            produced.add((cid, bid))
+            result["pasangan"] += 1
+            result[score["verdict"]] = result.get(score["verdict"], 0) + 1
+            if persist:
+                rel = db.scalar(select(LacakRelation).where(
+                    LacakRelation.candidate_id == cid,
+                    LacakRelation.blocked_candidate_id == bid))
+                if rel is None:
+                    rel = LacakRelation(candidate_id=cid,
+                                        blocked_candidate_id=bid)
+                    db.add(rel)
+                    db.flush()
+                changed = (rel.verdict != score["verdict"]
+                           or _signature(_json(rel.signals, []))
+                           != _signature(signals))
+                rel.verdict = score["verdict"]
+                rel.relationship_score = score["relationship_score"]
+                rel.risk_score = score["risk_score"]
+                rel.evidence_score = score["evidence_score"]
+                rel.signal_groups = score["signal_groups"]
+                rel.signals = json.dumps(signals, ensure_ascii=False)
+                rel.explanation = json.dumps(score["explanation"],
+                                              ensure_ascii=False)
+                if changed:
+                    rel.review_status = "belum_direview"
+                rel.updated_at = utcnow()
+                db.execute(delete(LacakEvidence).where(
+                    LacakEvidence.relation_id == rel.id))
+                for signal in signals:
+                    db.add(LacakEvidence(
+                        relation_id=rel.id, jenis=signal["kode"],
+                        rujukan=signal["rujukan"], detail=signal["detail"],
+                        hash_sha256=hashlib.sha256(
+                            f"{cid}:{bid}:{signal['kode']}:{signal['rujukan']}"
+                            .encode()).hexdigest()))
+                result["relasi"].append(serialize_relation(db, rel))
+            else:
+                result["relasi"].append({
+                    "candidate_id": cid, "blocked_candidate_id": bid,
+                    "url": target.candidate.url_normatif,
+                    "url_diblokir": source.candidate.url_normatif,
+                    "signals": signals, **score})
     if persist:
+        result["usang"] = _stale_relations(db, produced) if full_scope else 0
         audit_fn(db, "lacak", "analisis_korelasi", subjek="dataset",
                  detail={"pasangan": result["pasangan"],
                          "terkait_kuat": result["terkait_kuat"],
-                         "perlu_review": result["perlu_review"]},
+                         "perlu_review": result["perlu_review"],
+                         "usang": result["usang"]},
                  user_id=user_id)
         db.commit()
     return result

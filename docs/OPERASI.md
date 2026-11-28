@@ -50,4 +50,10 @@ memeriksa status jeda/henti sebelum lanjut.
 
 `test_mata_operasi.py` membuat operasi, menjalankan siklus Rintis + pipeline +
 Mata + Lacak + Pantau, memeriksa checkpoint, dan memastikan bank kandidat tetap
-satu. Test menggunakan fixture/profil simulasi.
+satu. Test juga mencakup impor mode nyata dan checkpoint yang bertahan saat
+operasi dijeda.
+
+Impor mengikuti profil: `simulasi` menandai kandidat sintetis, profil
+investigasi/kompetisi mengimpor sebagai kandidat nyata. Checkpoint dan statistik
+disimpan pada jeda maupun kegagalan, sehingga siklus berikutnya melanjutkan
+offset terakhir.

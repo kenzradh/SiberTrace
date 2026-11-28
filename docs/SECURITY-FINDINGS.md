@@ -1,6 +1,6 @@
 # Temuan Keamanan — SiberTrace v0.2
 
-Tanggal **2026-11-29**. Audit belum ditutup. Suite snapshot ini **879 passed in 48.44s** pada 2026-11-29, bukan hasil eksekusi dokumentasi ini. Review independen batch lama selesai; review snapshot Rintis/Lacak/Pantau/Operasi belum. Residual rilis tetap tercatat.
+Tanggal **2026-11-29**. Audit belum ditutup. Suite snapshot ini **889 passed in 54.60s** pada 2026-11-29, bukan hasil eksekusi dokumentasi ini. Review independen snapshot `86cb036` selesai ([RV-006](../.agent/reviews/RV-006.md)): tanpa Critical/High, enam Medium dan enam Low. Enam Medium sudah diperbaiki dan diuji; verifikasi ulang reviewer belum selesai. Residual rilis tetap tercatat.
 
 “Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
 
@@ -18,7 +18,9 @@ Tanggal **2026-11-29**. Audit belum ditutup. Suite snapshot ini **879 passed in 
 | P1 AI referensi | Kosong/palsu/prefix80+suffix palsu: koordinator, [tes evidence](../sibertrace/tests/test_ai_evidence.py). | Kutipan utuh/confidence menggating skor; kutipan cocok tidak membuktikan klasifikasi benar. |
 | P1 AI budget/provider | [Tes budget](../sibertrace/tests/test_ai_budget.py), [provider](../sibertrace/tests/test_ai_providers.py). | Reservasi thread+spawn, ledger per profil, double-charge fix; provider eksternal tidak diuji, continuity restore belum. |
 | P1 backup | Overwrite/DB kosong/ledger sidecar: [PR-001](../.agent/tasks/PR-001.md), [tes backup](../sibertrace/tests/test_backup.py). | Guard diterima; file parsial saat I/O failure, kompatibilitas DB dan backup bukti tetap residual. |
-| P1 AI provider center | Kunci API terenkripsi terpisah dari DB, URL divalidasi, egress terpisah dari crawler, routing/fallback, Playground/bandingkan: [tes provider center](../sibertrace/tests/test_ai_provider_center.py), [ai_secrets.py](../sibertrace/ai_secrets.py), [ai_providers.py](../sibertrace/ai_providers.py). | 33 tes mock/offline lulus; kunci tidak terbaca gagal-aman; provider nyata tidak diuji sehingga tidak ada klaim koneksi/akurasi eksternal. |
+| P1 AI provider center | Kunci API terenkripsi terpisah dari DB, URL divalidasi, egress terpisah dari crawler, routing/fallback, Playground/bandingkan: [tes provider center](../sibertrace/tests/test_ai_provider_center.py), [ai_secrets.py](../sibertrace/ai_secrets.py), [ai_providers.py](../sibertrace/ai_providers.py). | Tes mock/offline lulus; kunci tidak terbaca gagal-aman; error transport kini dipetakan `timeout`/`gagal`; provider nyata tidak diuji sehingga tidak ada klaim koneksi/akurasi eksternal. DNS belum di-pin ke IP yang divalidasi (Low). |
+| RV-006 Medium | [Review independen](../.agent/reviews/RV-006.md): unlock `public_mirror`/kuota salah label, host-only Pantau, impor Operasi mode nyata, checkpoint jeda, review Lacak usang, batch Lacak. | Semua enam direproduksi reviewer lalu diperbaiki; regresi lulus. Verifikasi ulang reviewer belum. |
+| RV-006 Low | Egress DNS rebinding, hitungan UI Pantau, klaim atomik Operasi/Pantau, isolasi tes AI, drift otorisasi, error transport provider. | UI, isolasi tes, drift otorisasi, dan error transport diperbaiki. DNS pinning dan klaim atomik lintas proses tetap residual. |
 
 ## Hipotesis review umum
 
@@ -28,6 +30,6 @@ Guard simulasi, kutipan palsu, lifecycle, CSRF dan reviewer fencing kini dilapor
 
 ## Pending
 
-Strict timeout langsung, breaker lintas host/NFS, heartbeat lintas host dan continuity billing provider AI belum selesai. E2E UI impor→review→ekspor penuh, instalasi lock/resolver bersih dan verifikasi release workflow belum; CI GitHub Actions dicatat setelah push. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata. Mata/Jaring sudah diimplementasikan offline, tetapi OCR dan korelasi eksternal tetap terkunci.
+Strict timeout langsung, breaker lintas host/NFS, heartbeat lintas host dan continuity billing provider AI belum selesai. DNS provider belum di-pin ke IP tervalidasi, dan klaim siklus Operasi/`run_due` Pantau belum atomik lintas proses. E2E UI impor→review→ekspor penuh, instalasi lock/resolver bersih dan verifikasi release workflow belum; CI GitHub Actions dicatat setelah push. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; benchmark 100k diverifikasi manual, bukan CI. Mata/Jaring sudah diimplementasikan offline, tetapi OCR dan korelasi eksternal tetap terkunci.
 
 [Remediasi](REMEDIATION.md) memisahkan fix tersedia dan acceptance tersisa. [Backup/restore](BACKUP-RESTORE.md) tetap prosedur pemulihan proyek.

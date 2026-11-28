@@ -1,12 +1,13 @@
 # Hasil Pengujian — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. Semua angka di bawah berasal dari eksekusi nyata pada
-snapshot ini, bukan penjumlahan laporan agent. Review independen batch lama
-selesai; review independen snapshot Rintis/Lacak/Pantau/Operasi belum.
+snapshot ini, bukan penjumlahan laporan agent. Review independen commit
+`86cb036` selesai: tanpa Critical/High, enam Medium dan enam Low; remediasi
+Medium sudah diuji, verifikasi ulang reviewer belum selesai.
 
 ## Suite dan verifikasi lokal
 
-- **Suite penuh: 879 passed, 0 failed, 0 skipped, 48,442 s** (JUnit, Python
+- **Suite penuh: 889 passed, 0 failed, 0 skipped, 54,598 s** (JUnit, Python
   3.14.10 lokal). Per bandingan: sebelumnya 672 passed; penambahan mencakup
   Rintis/Lacak/Pantau (4), Mata/Operasi (2), benchmark korelasi (1), routing AI,
   Playground/bandingkan, fallback pipeline, dan perluasan matriks otorisasi.
@@ -31,10 +32,10 @@ dedupe dan korelasi diukur terpisah. Dataset sintetis, bukan data nyata/SLA.
 
 | Kandidat | Seed | Dedupe | Korelasi | Pasangan | RSS peak | DB |
 |---|---|---|---|---|---|---|
-| 100 | 0,05 s | 0,015 s | 0,013 s | 54 | 86,1 MB | <0,01 MB |
-| 1.000 | 0,18 s | 0,029 s | 0,053 s | 180 | 93,9 MB | <0,01 MB |
-| 10.000 | 1,95 s | 0,302 s | 0,578 s | 1.800 | 155,0 MB | 8,38 MB |
-| 100.000 | 22,78 s | 3,461 s | 6,984 s | 18.000 | 776,8 MB | 81,43 MB |
+| 100 | 0,06 s | 0,019 s | 0,018 s | 54 | 86,4 MB | <0,01 MB |
+| 1.000 | 0,17 s | 0,028 s | 0,047 s | 180 | 93,7 MB | <0,01 MB |
+| 10.000 | 1,76 s | 0,286 s | 0,531 s | 1.800 | 154,9 MB | 8,38 MB |
+| 100.000 | 21,58 s | 3,368 s | 6,647 s | 18.000 | 776,7 MB | 81,43 MB |
 
 `check_duplicates()` memakai query SQL terindeks untuk URL persis,
 ternormalisasi, dan kunci kompetisi. Sidik konten disimpan setelah Sisir agar
@@ -105,7 +106,7 @@ file tes bukan bukti seluruh tes terbaru dijalankan tanpa hasil suite di atas.
 
 ## Residual rilis yang masih terbuka
 
-1. Review independen snapshot final dan pencatatan temuannya.
+1. Verifikasi ulang reviewer independen atas remediasi Medium dan snapshot final.
 2. Sumber publik Rintis, crawling nyata, provider AI 9Router/DeepSeek/Ollama,
    OCR, dan Netra tetap terkunci/belum diuji.
 3. Budget per provider belum ditegakkan terpisah dari anggaran global.
