@@ -2,7 +2,7 @@
 
 Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite
 gabungan **909 passed in 57.88s** (Python 3.14 lokal), bukan penjumlahan tes
-paralel. CI hijau `47b81f2` (run `46177682405`). Browser E2E Chromium offline
+paralel. CI hijau `1ebc536` (run `46185604986`). Browser E2E Chromium offline
 impor→investigasi→review→ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
 ke `0006_tilik_official_ref_unique` terverifikasi 37 tabel. Review independen
 snapshot Rintis/Lacak/Pantau/Operasi belum dijalankan. Detail status dan

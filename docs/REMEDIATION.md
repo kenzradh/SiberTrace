@@ -1,6 +1,6 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-29**. **Phase 1 stabil; rilis penuh belum.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **909 passed in 57.88s** pada Python 3.14 lokal (tree gabungan Phase 1 + Rintis/Lacak/Pantau/Operasi); CI hijau `47b81f2` (run `46177682405`) untuk commit Phase 1. Bukan penutupan seluruh scope; review independen snapshot gabungan belum.
+Tanggal **2026-11-29**. **Phase 1 stabil; rilis penuh belum.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **909 passed in 57.88s** pada Python 3.14 lokal (tree gabungan Phase 1 + Rintis/Lacak/Pantau/Operasi); CI final hijau `1ebc536` (run `46185604986`). Bukan penutupan seluruh scope; review independen snapshot gabungan belum.
 
 Pembaruan Phase 1: dependency lock universal berhash + install bersih; hard deadline
 fetch jaringan (child dibunuh pada `max_total_seconds + 1 dtk`); backup/restore
@@ -38,7 +38,7 @@ menjadwalkan pipeline yang tunduk izin; Operasi berhenti di serah terima manusia
 | P1-OPERASI | [tes Operasi](../sibertrace/tests/test_mata_operasi.py), [dokumen](OPERASI.md) | Satu bank kandidat; siklus Rintis→…→Pantau; `sidik_tilik_lapor` hanya menghitung kesiapan, tidak menyetujui/mengirim/membuat laporan. | Orkestrasi multi-host belum. |
 | P1-BENCH | [Benchmark korelasi](../sibertrace/bench_korelasi.py) | Dedupe dan korelasi diukur terpisah pada 100–100k; angka di [PERFORMA](PERFORMA.md). | Dataset sintetis/tuned, bukan SLA. |
 | P1-TILIK-SPLIT | [STATUS-FITUR](STATUS-FITUR.md) | `tilik.py`/`tilik_official.py` dipisah dari modul Rintis/Lacak/Pantau/Mata/Operasi. | Pemecahan penuh `tilik.py` menjadi paket ditunda. |
-| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; `requirements.lock` universal berhash; clean venv install lock + editable tanpa resolve ulang; migrasi fresh 0006 (37 tabel); CI hijau `47b81f2`; versi 0.2.0. | Release workflow baru teruji saat tag; upgrade drift belum. |
+| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; `requirements.lock` universal berhash; clean venv install lock + editable tanpa resolve ulang; migrasi fresh 0006 (37 tabel); CI final hijau `1ebc536`; versi 0.2.0. | Release workflow baru teruji saat tag; upgrade drift belum. |
 | RELEASE | [Hasil](../HASIL-PENGUJIAN.md), [status](STATUS-FITUR.md) | Suite gabungan 909 lulus; arsip 116 source/dokumen + manifest/testzip terverifikasi, tanpa pola kredensial. | Review independen snapshot gabungan, CI SHA final, commit/push, persetujuan akhir. |
 
 ## Urutan penutupan

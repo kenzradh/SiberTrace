@@ -72,7 +72,7 @@ Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 - Migrasi fresh: `alembic upgrade head` ke `0006_tilik_official_ref_unique`,
   **37 tabel**, termasuk 11 tabel Rintis/Lacak/Pantau/Operasi.
 - Benchmark korelasi 100/1.000/10.000/100.000: lihat [PERFORMA](PERFORMA.md).
-- CI GitHub Actions: `47b81f2` hijau; commit final Phase 2 dicek setelah push.
+- CI GitHub Actions: `1ebc536` hijau (run `46185604986`).
 
 ## Residual yang masih terbuka
 
