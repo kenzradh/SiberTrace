@@ -1,6 +1,6 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-29**. **Phase 1 stabil; rilis penuh belum.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **923 passed in 67.90s** pada Python 3.14 lokal (tree gabungan Phase 1 + Rintis/Lacak/Pantau/Operasi); CI final hijau `effe767` (run `46193145262`). Bukan penutupan seluruh scope; review independen commit `86cb036` selesai (RV-006) dan F1–F6 `VERIFIED` pada `0d4175f`; review lanjutan snapshot Rintis/Lacak/Pantau/Operasi juga diperbaiki dengan regresi. Sisa Low tetap dicatat.
+Tanggal **2026-11-29**. **Phase 1 stabil; rilis penuh belum.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **923 passed in 67.90s** pada Python 3.14 lokal (tree gabungan Phase 1 + Rintis/Lacak/Pantau/Operasi); CI final hijau `b3ee40a` (run `46195023424`). Bukan penutupan seluruh scope; review independen commit `86cb036` selesai (RV-006) dan F1–F6 `VERIFIED` pada `0d4175f`; review lanjutan snapshot Rintis/Lacak/Pantau/Operasi juga diperbaiki dengan regresi. Sisa Low tetap dicatat.
 
 Pembaruan Phase 1: dependency lock universal berhash + install bersih; hard deadline
 fetch jaringan (child dibunuh pada `max_total_seconds + 1 dtk`); backup/restore
@@ -39,8 +39,8 @@ menjadwalkan pipeline yang tunduk izin; Operasi berhenti di serah terima manusia
 | P1-OPERASI | [tes Operasi](../sibertrace/tests/test_mata_operasi.py), [dokumen](OPERASI.md) | Satu bank kandidat; siklus Rintis→…→Pantau; `sidik_tilik_lapor` hanya menghitung kesiapan, tidak menyetujui/mengirim/membuat laporan. | Orkestrasi multi-host belum. |
 | P1-BENCH | [Benchmark korelasi](../sibertrace/bench_korelasi.py) | Dedupe dan korelasi diukur terpisah pada 100–100k; angka di [PERFORMA](PERFORMA.md). | Dataset sintetis/tuned, bukan SLA. |
 | P1-TILIK-SPLIT | [STATUS-FITUR](STATUS-FITUR.md) | `tilik.py`/`tilik_official.py` dipisah dari modul Rintis/Lacak/Pantau/Mata/Operasi. | Pemecahan penuh `tilik.py` menjadi paket ditunda. |
-| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; `requirements.lock` universal berhash; clean venv install lock + editable tanpa resolve ulang; migrasi fresh/upgrade 0006 (37 tabel); CI final hijau `effe767`; versi 0.2.0. | Release workflow baru teruji saat tag; upgrade drift belum. |
-| RELEASE | [Hasil](../HASIL-PENGUJIAN.md), [status](STATUS-FITUR.md) | Suite gabungan 923 lulus; arsip 116 source/dokumen + manifest/testzip terverifikasi, tanpa pola kredensial; CI `effe767` hijau. | Sisa Low RV-006 (backfill izin, oracle F10, batas bind F6, F7/F9), verifikasi release workflow, commit/push, persetujuan akhir. |
+| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; `requirements.lock` universal berhash; clean venv install lock + editable tanpa resolve ulang; migrasi fresh/upgrade 0006 (37 tabel); CI final hijau `b3ee40a`; versi 0.2.0. | Release workflow baru teruji saat tag; upgrade drift belum. |
+| RELEASE | [Hasil](../HASIL-PENGUJIAN.md), [status](STATUS-FITUR.md) | Suite gabungan 923 lulus; arsip 116 source/dokumen + manifest/testzip terverifikasi, tanpa pola kredensial; CI `b3ee40a` hijau. | Sisa Low RV-006 (backfill izin, oracle F10, batas bind F6, F7/F9), verifikasi release workflow, commit/push, persetujuan akhir. |
 
 ## Urutan penutupan
 

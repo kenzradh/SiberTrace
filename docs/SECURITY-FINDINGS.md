@@ -1,6 +1,6 @@
 # Temuan Keamanan — SiberTrace v0.2
 
-Tanggal **2026-11-29**. Audit belum ditutup. Suite gabungan **923 passed in 67.90s** (Python 3.14 lokal); CI hijau `effe767` (run `46193145262`). E2E browser offline impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS. Review independen snapshot `86cb036` selesai ([RV-006](../.agent/reviews/RV-006.md)): tanpa Critical/High, enam Medium dan enam Low; F1–F6 `VERIFIED` pada `0d4175f`. Review lanjutan snapshot Rintis/Lacak/Pantau/Operasi juga diperbaiki dengan regresi. Residual rilis tetap tercatat.
+Tanggal **2026-11-29**. Audit belum ditutup. Suite gabungan **923 passed in 67.90s** (Python 3.14 lokal); CI hijau `b3ee40a` (run `46195023424`). E2E browser offline impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS. Review independen snapshot `86cb036` selesai ([RV-006](../.agent/reviews/RV-006.md)): tanpa Critical/High, enam Medium dan enam Low; F1–F6 `VERIFIED` pada `0d4175f`. Review lanjutan snapshot Rintis/Lacak/Pantau/Operasi juga diperbaiki dengan regresi. Residual rilis tetap tercatat.
 
 “Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
 
@@ -31,6 +31,6 @@ Guard simulasi, kutipan palsu, lifecycle, CSRF dan reviewer fencing kini dilapor
 
 ## Pending
 
-Breaker lintas host/NFS, heartbeat lintas host, dan continuity billing provider AI belum selesai. DNS provider belum di-pin ke IP tervalidasi, dan klaim siklus Operasi/`run_due` Pantau belum atomik lintas proses. `Source rintis_public` pada instalasi lama belum di-backfill; oracle least-privilege F10 masih salinan kebijakan produksi; bind ID F6 dapat melewati batas parameter SQLite untuk set blokir mendekati total (ketiganya Low). Deployment proxy/HTTPS, upgrade dependency drift, dan verifikasi release workflow belum; CI GitHub Actions hijau `effe767` dan suite gabungan 923 lulus. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; benchmark 100k diverifikasi manual, bukan CI. Mata/Jaring berjalan offline, OCR dan korelasi eksternal tetap terkunci.
+Breaker lintas host/NFS, heartbeat lintas host, dan continuity billing provider AI belum selesai. DNS provider belum di-pin ke IP tervalidasi, dan klaim siklus Operasi/`run_due` Pantau belum atomik lintas proses. `Source rintis_public` pada instalasi lama belum di-backfill; oracle least-privilege F10 masih salinan kebijakan produksi; bind ID F6 dapat melewati batas parameter SQLite untuk set blokir mendekati total (ketiganya Low). Deployment proxy/HTTPS, upgrade dependency drift, dan verifikasi release workflow belum; CI GitHub Actions hijau `b3ee40a` dan suite gabungan 923 lulus. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; benchmark 100k diverifikasi manual, bukan CI. Mata/Jaring berjalan offline, OCR dan korelasi eksternal tetap terkunci.
 
 [Remediasi](REMEDIATION.md) memisahkan fix tersedia dan acceptance tersisa. [Backup/restore](BACKUP-RESTORE.md) tetap prosedur pemulihan proyek.

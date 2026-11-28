@@ -2,7 +2,7 @@
 
 Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite
 gabungan **923 passed in 67.90s** (Python 3.14 lokal), bukan penjumlahan tes
-paralel. CI hijau `effe767` (run `46193145262`). Browser E2E Chromium offline
+paralel. CI hijau `b3ee40a` (run `46195023424`). Browser E2E Chromium offline
 impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
 ke `0006_tilik_official_ref_unique` terverifikasi 37 tabel. Review independen
 commit `86cb036` selesai (RV-006); verifikasi ulang pada `0d4175f` menyatakan

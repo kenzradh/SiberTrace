@@ -50,7 +50,7 @@ Fixture pernah dipakai tuning; bukan held-out murni dan bukan estimasi akurasi d
 - Durasi benchmark 0,82 detik, RAM peak 111,1 MB. Bukan P50/P95 pipeline,
   bukan benchmark AI eksternal.
 - Suite gabungan: **923 passed in 67.90s** (2026-11-29, Python 3.14 lokal); CI hijau
-  `effe767`. Detail acceptance dan residual ada di `REMEDIATION.md`.
+  `b3ee40a`. Detail acceptance dan residual ada di `REMEDIATION.md`.
 
 ### Startup
 

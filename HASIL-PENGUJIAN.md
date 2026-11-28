@@ -30,8 +30,8 @@ berasal dari eksekusi nyata; gate rilis penuh belum selesai.
 - **Wheel:** `pip wheel . --no-deps` berhasil; 92 entri memuat `frontend/`,
   `sibertrace/alembic.ini`, fixture `domain_sources.json`, dan modul Rintis/Lacak/Pantau/
   Mata/Operasi.
-- **CI GitHub Actions:** commit `effe767` hijau
-  ([run 46193145262](https://github.com/kenzradh/SiberTrace/actions/runs/46193145262)).
+- **CI GitHub Actions:** commit `b3ee40a` hijau
+  ([run 46195023424](https://github.com/kenzradh/SiberTrace/actions/runs/46195023424)).
   Job: pytest Python 3.11/3.13, browser smoke, wheel. Release workflow baru berjalan saat tag.
 
 ## Verifikasi Phase 2
