@@ -14,7 +14,7 @@ import math
 import re
 from datetime import timedelta
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, case, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -184,13 +184,11 @@ def record_observation(db: Session, cand: Candidate, user_id: int | None,
 
 def rintis_sync(db: Session, user_id: int | None = None) -> int:
     """Rintis: daftarkan kandidat lama yang belum punya rekaman Tilik."""
-    dibuat = 0
-    for cand in db.scalars(select(Candidate)).all():
-        exists = db.scalar(select(TilikRecord.id).where(TilikRecord.candidate_id == cand.id))
-        if exists is None:
-            ensure_record(db, cand, user_id=user_id, sumber="rintis")
-            dibuat += 1
-    return dibuat
+    missing = db.scalars(select(Candidate).where(
+        ~exists().where(TilikRecord.candidate_id == Candidate.id))).all()
+    for cand in missing:
+        ensure_record(db, cand, user_id=user_id, sumber="rintis")
+    return len(missing)
 
 
 def _add_id(rows: list[dict], cand: Candidate, alasan: str) -> None:
@@ -727,24 +725,30 @@ def _average(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 2) if values else None
 
 
+def _count(condition) -> object:
+    return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+
+
 def pantau_ringkasan(db: Session) -> dict:
     rintis_sync(db)
-    records = db.execute(select(TilikRecord, Candidate).join(
-        Candidate, Candidate.id == TilikRecord.candidate_id)).all()
-    total = len(records)
-    unik = sum(1 for rec, _ in records if rec.status_duplikasi_internal == "unik")
-    disetujui = sum(1 for rec, _ in records if rec.status_investigasi in ("disetujui", "siap_dikirim"))
-    siap = sum(1 for rec, _ in records if rec.status_investigasi == "siap_dikirim")
-    cadangan = sum(1 for rec, _ in records if rec.status_investigasi == "kandidat_cadangan")
-    terkirim = sum(1 for rec, _ in records if rec.status_pengiriman == "dikirim_manual")
-    menunggu = sum(1 for rec, _ in records if rec.status_pengiriman in (
-        "sedang_dikirim_operator", "menunggu_hasil", "pengiriman_tidak_pasti"))
-    valid = sum(1 for rec, _ in records if rec.status_verifikasi_resmi == "valid"
-                and rec.status_duplikasi_global != "duplikat")
-    ditolak = sum(1 for rec, _ in records if rec.status_verifikasi_resmi == "ditolak"
-                  and rec.status_duplikasi_global != "duplikat")
-    dup = sum(1 for rec, _ in records if rec.status_verifikasi_resmi == "duplikat"
-              or rec.status_duplikasi_global == "duplikat")
+    counts = db.execute(select(
+        func.count(TilikRecord.id),
+        _count(TilikRecord.status_duplikasi_internal == "unik"),
+        _count(TilikRecord.status_investigasi.in_(("disetujui", "siap_dikirim"))),
+        _count(TilikRecord.status_investigasi == "siap_dikirim"),
+        _count(TilikRecord.status_investigasi == "kandidat_cadangan"),
+        _count(TilikRecord.status_pengiriman == "dikirim_manual"),
+        _count(TilikRecord.status_pengiriman.in_((
+            "sedang_dikirim_operator", "menunggu_hasil", "pengiriman_tidak_pasti"))),
+        _count(and_(TilikRecord.status_verifikasi_resmi == "valid",
+                    TilikRecord.status_duplikasi_global != "duplikat")),
+        _count(and_(TilikRecord.status_verifikasi_resmi == "ditolak",
+                    TilikRecord.status_duplikasi_global != "duplikat")),
+        _count(or_(TilikRecord.status_verifikasi_resmi == "duplikat",
+                   TilikRecord.status_duplikasi_global == "duplikat")),
+    )).one()
+    total, unik, disetujui, siap, cadangan, terkirim, menunggu, valid, ditolak, dup = (
+        int(value or 0) for value in counts)
     known = valid + ditolak + dup
     rate = round(dup / known, 4) if known else None
 

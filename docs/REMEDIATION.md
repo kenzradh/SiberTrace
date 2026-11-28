@@ -1,6 +1,6 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **659 passed in 33.26s**, suite gabungan aktual; bukan penutupan seluruh scope.
+Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **659 passed in 35.72s**, suite gabungan aktual; bukan penutupan seluruh scope.
 
 Pembaruan setelah review independen: tiga bug integrasi direproduksi dan diperbaiki
 (double-charge AI, finalisasi investigasi recovery batal, downgrade laporan terkirim).

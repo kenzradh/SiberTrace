@@ -239,6 +239,13 @@ def test_impor_resmi_dan_idempoten(env):
     db.commit()
     assert lagi["idempoten"] == ["resmi-1"]
     assert tilik.queue_for(rec) == "valid"
+    lain, _ = _add(db, "https://impor-lain.example/")
+    konflik = tilik_official.parse_import({
+        "format": "manual", "url": lain.url_normatif, "status_resmi": "valid",
+        "status_duplikasi": "tidak_duplikat", "sumber": "panitia",
+        "external_ref": "resmi-1"})
+    with pytest.raises(tilik_official.OfficialError):
+        tilik_official.import_rows(db, settings, konflik, users[1].id)
 
 
 def test_pemisahan_data_simulasi(env):
@@ -418,3 +425,4 @@ def test_api_resmi_memaksa_url_dan_sumber(env, monkeypatch):
     check = db.scalar(select(TilikOfficialCheck).where(
         TilikOfficialCheck.tilik_id == rec.id))
     assert check is not None and check.sumber == "panitia-api"
+    assert check.sumber_jenis == "api"

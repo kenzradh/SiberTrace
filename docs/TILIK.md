@@ -86,8 +86,9 @@ integritas bukti. Ini bukan pengiriman; pengiriman tetap aksi manual terpisah.
 - Bukti diverifikasi ulang sebelum masuk `siap_kirim` dan sebelum mencatat hasil.
   Bukti berubah/hilang mencabut kelayakan, bukan diam-diam diloloskan.
 - Konflik klaim/status mengembalikan 409; tidak ada penimpaan diam-diam.
-- ID anggota pada respons Tilik ditampilkan sebagai rujukan pendek
-  (`anggota-xxxxxxxx`); ID mentah tetap hanya di audit Rekam.
+- Observasi lintas anggota dan riwayat pengiriman memakai rujukan pendek
+  (`anggota-xxxxxxxx`); ID pemegang klaim tetap ditampilkan untuk koordinasi
+  operator, sedangkan ID mentah lain tetap di audit Rekam.
 - Pengambilan cadangan mensyaratkan review sudah disetujui, melewati duplikat
   internal, memakai update bersyarat, dan memasang fence klaim. Review tidak
   pernah disetujui otomatis oleh pengambilan cadangan.

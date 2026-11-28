@@ -165,10 +165,15 @@ def import_rows(db: Session, settings, rows: list[dict], user_id: int | None) ->
         if cand.simulasi and settings.profile != "simulasi":
             raise OfficialError("hasil resmi untuk data simulasi ditolak pada profil non-simulasi")
         if row["external_ref"]:
-            exists = db.scalar(select(TilikOfficialCheck.id).where(
+            existing = db.scalar(select(TilikOfficialCheck).where(
                 TilikOfficialCheck.external_ref == row["external_ref"],
                 TilikOfficialCheck.sumber == row["sumber"]))
-            if exists is not None:
+            if existing is not None:
+                if (existing.candidate_id != cand.id
+                        or existing.status_verifikasi_resmi != row["status_resmi"]
+                        or existing.status_duplikasi_global != row["status_duplikasi"]):
+                    raise OfficialError(
+                        "external_ref sudah dipakai untuk hasil berbeda")
                 duplicates.append(row["external_ref"])
                 continue
         prepared.append((cand, row))
@@ -254,9 +259,11 @@ def check_api(db: Session, settings, rec: TilikRecord,
     if not isinstance(item, dict):
         raise tilik.TilikNotAvailable("skema respons API resmi tidak dikenal")
     item = dict(item)
-    # URL dan sumber tidak boleh ditentukan oleh respons pihak ketiga.
+    # URL, sumber, dan format tidak boleh ditentukan oleh respons pihak ketiga.
     item["url"] = cand.url_normatif
     item["sumber"] = str(cfg.get("sumber") or "api resmi")
-    rows = parse_import({"format": "manual", **item})
+    rows = parse_import({**item, "format": "manual"})
+    for row in rows:
+        row["sumber_jenis"] = "api"
     result = import_rows(db, settings, rows, user_id=user_id)
     return {**result, "sumber": item["sumber"], "diperiksa_at": utcnow().isoformat()}
