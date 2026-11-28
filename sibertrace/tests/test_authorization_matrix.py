@@ -48,11 +48,21 @@ def _guards(dependant):
     return result
 
 
+def _walk_routes(routes):
+    """Flatten included routers; FastAPI 0.165 wraps them in _IncludedRouter."""
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield route
+            continue
+        original = getattr(route, "original_router", None)
+        if original is not None:
+            yield from _walk_routes(original.routes)
+
 def _inventory(routes):
     return {
         (method, route.path): (route, _guards(route.dependant))
-        for route in routes
-        if isinstance(route, APIRoute) and route.path.startswith("/api/")
+        for route in _walk_routes(routes)
+        if route.path.startswith("/api/")
         for method in sorted(route.methods)
     }
 
