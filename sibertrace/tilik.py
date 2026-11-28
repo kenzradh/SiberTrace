@@ -421,7 +421,7 @@ def _guard_profile(cand: Candidate, profile: str | None) -> None:
         raise TilikNotAvailable("data simulasi hanya boleh diproses pada profil simulasi")
 
 
-def queue_for(rec: TilikRecord) -> str:
+def queue_for(rec: TilikRecord, cand: Candidate | None = None) -> str:
     if rec.status_duplikasi_global == "duplikat" or rec.status_verifikasi_resmi == "duplikat" \
             or rec.status_duplikasi_internal in ("duplikat_internal", "duplikat_aturan_kompetisi"):
         return "duplikat"
@@ -432,10 +432,14 @@ def queue_for(rec: TilikRecord) -> str:
     if rec.status_pengiriman in ("dikirim_manual", "menunggu_hasil", "sedang_dikirim_operator",
                                  "pengiriman_tidak_pasti"):
         return "menunggu_verifikasi"
+    if (cand is not None and cand.status == "sudah_dilaporkan"
+            and rec.status_pengiriman in ("belum_dikirim", "pengiriman_gagal")):
+        return "menunggu_verifikasi"
     if rec.status_investigasi == "kandidat_cadangan":
         return "cadangan"
     if rec.status_investigasi in ("disetujui", "siap_dikirim") \
-            and rec.status_pengiriman in ("belum_dikirim", "pengiriman_gagal"):
+            and rec.status_pengiriman in ("belum_dikirim", "pengiriman_gagal") \
+            and (cand is None or cand.status in SENDABLE_CANDIDATE):
         return "siap_kirim"
     if rec.status_investigasi == "menunggu_validasi_manusia" \
             or rec.status_duplikasi_internal in ("kemiripan_konten", "perlu_review"):
@@ -466,7 +470,7 @@ def serialize_record(db: Session, rec: TilikRecord) -> dict:
         "status_duplikasi_global": rec.status_duplikasi_global,
         "status_verifikasi_resmi": rec.status_verifikasi_resmi,
         "status_review": rec.status_review,
-        "antrean": queue_for(rec),
+        "antrean": queue_for(rec, cand),
         "risk_score": rec.risk_score, "evidence_score": rec.evidence_score,
         "freshness_score": rec.freshness_score,
         "relationship_score": rec.relationship_score,
@@ -505,7 +509,7 @@ def list_records(db: Session, antrean: str | None = None, status: str | None = N
     items = []
     for rec, cand in rows:
         sync_from_candidate(rec, cand)
-        if antrean and queue_for(rec) != antrean:
+        if antrean and queue_for(rec, cand) != antrean:
             continue
         if status and rec.status_investigasi != status:
             continue
@@ -779,6 +783,7 @@ def pantau_ringkasan(db: Session) -> dict:
             TilikRecord.status_investigasi == "siap_dikirim",
             TilikRecord.status_pengiriman.in_(("belum_dikirim", "pengiriman_gagal")),
             TilikRecord.status_review == "disetujui",
+            TilikRecord.candidate_id.in_(_sendable_candidate_ids()),
             TilikRecord.status_duplikasi_internal.notin_(DUPLICATE_INTERNAL),
             TilikRecord.status_duplikasi_global != "duplikat",
             TilikRecord.status_verifikasi_resmi.notin_(("duplikat", "ditolak")))),

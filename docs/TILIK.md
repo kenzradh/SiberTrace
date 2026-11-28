@@ -93,8 +93,8 @@ integritas bukti. Ini bukan pengiriman; pengiriman tetap aksi manual terpisah.
   yang memeriksa ulang persetujuan Sidik, status kandidat, duplikat, dan status
   resmi. Persetujuan yang dicabut di tengah proses langsung memblokir kirim.
 - Hanya kandidat `disetujui_dilaporkan` yang boleh masuk antrean kirim, diklaim,
-  atau diambil sebagai cadangan. `sudah_dilaporkan` bersifat terminal dan tidak
-  bisa dikirim ulang lewat Tilik.
+  atau diambil sebagai cadangan. `sudah_dilaporkan` bersifat terminal, tidak bisa
+  dikirim ulang lewat Tilik, dan tidak dihitung di antrean/ringkasan siap kirim.
 - Pengambilan cadangan mensyaratkan review dan kandidat sudah disetujui,
   melewati duplikat internal, memakai update bersyarat, dan memasang fence
   klaim. Review tidak pernah disetujui otomatis oleh pengambilan cadangan.

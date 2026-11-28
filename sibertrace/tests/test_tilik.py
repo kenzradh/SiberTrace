@@ -661,6 +661,9 @@ def test_kandidat_sudah_dilaporkan_tidak_bisa_dikirim_ulang(env):
     rec.status_review = "disetujui"
     rec.status_pengiriman = "belum_dikirim"
     db.commit()
+    assert tilik.pantau_ringkasan(db)["siap_dikirim"] == 0
+    assert tilik.list_records(db, antrean="siap_kirim")["total"] == 0
+    assert tilik.serialize_record(db, rec)["antrean"] == "menunggu_verifikasi"
     with pytest.raises(tilik.TilikConflict):
         tilik.set_queue(db, rec, "siap_kirim", users[1].id, profile="simulasi")
     with pytest.raises(tilik.TilikConflict):
