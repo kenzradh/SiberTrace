@@ -57,16 +57,43 @@ JOB_STATUSES = ["antrian", "berjalan", "selesai", "gagal", "dibatalkan", "diatur
 REPORT_STATUSES = ["draft", "siap_kirim", "dikirim_manual", "tutup"]
 OFFICIAL_STATUSES = ["belum_dikirim", "menunggu_penilaian", "valid", "ditolak", "duplikat"]
 
+# --- Tilik: status dipisah agar keputusan internal tidak tercampur hasil panitia.
+TILIK_INTERNAL_STATUSES = [
+    "kandidat_baru", "menunggu_investigasi", "sedang_diperiksa",
+    "butuh_bukti_tambahan", "menunggu_validasi_manusia", "disetujui",
+    "ditolak", "kandidat_cadangan", "siap_dikirim",
+]
+TILIK_SUBMISSION_STATUSES = [
+    "belum_dikirim", "sedang_dikirim_operator", "dikirim_manual",
+    "menunggu_hasil", "pengiriman_gagal", "pengiriman_tidak_pasti",
+]
+TILIK_DUPLICATE_STATUSES = [
+    "belum_diperiksa", "unik", "perlu_review", "kemiripan_konten",
+    "duplikat_internal", "duplikat_aturan_kompetisi",
+]
+TILIK_GLOBAL_DUPLICATE_STATUSES = [
+    "belum_diketahui", "tidak_duplikat", "duplikat",
+]
+TILIK_REVIEW_STATUSES = [
+    "belum_direview", "menunggu", "disetujui", "ditolak",
+]
+TILIK_RESMI_STATUSES = ["belum_diketahui", "menunggu", "valid", "ditolak", "duplikat"]
+TILIK_QUEUES = [
+    "investigasi", "review_manusia", "siap_kirim", "cadangan", "duplikat",
+    "ditolak", "menunggu_verifikasi", "valid",
+]
+
 ROLE_PERMS = {
     "admin": {"*"},
     "analyst": {"kendali:read", "jelajah:read", "jelajah:write", "pipeline:run",
                 "sidik:read", "bukti:read", "bukti:write", "lapor:read",
-                "rekam:read", "settings:read"},
+                "rekam:read", "settings:read", "tilik:read"},
     "reviewer": {"kendali:read", "jelajah:read", "sidik:read", "sidik:review",
                  "bukti:read", "bukti:write", "lapor:read", "rekam:read",
-                 "settings:read"},
+                 "settings:read", "tilik:read"},
     "operator": {"kendali:read", "jelajah:read", "sidik:read", "bukti:read",
-                 "lapor:read", "lapor:manage", "rekam:read"},
+                 "lapor:read", "lapor:manage", "rekam:read",
+                 "tilik:read", "tilik:manage", "tilik:official"},
 }
 
 # Status laporan yang dianggap aktif (satu kandidat hanya boleh ada di satu
@@ -369,6 +396,105 @@ class ReportItem(Base):
     )
 
     report: Mapped[Report] = relationship(back_populates="items")
+
+
+class TilikRecord(Base):
+    """Rekaman Tilik satu kandidat; semua status dipisah menurut sumbernya."""
+    __tablename__ = "tilik_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), unique=True,
+                                              index=True)
+    simulasi: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    dedupe_key: Mapped[str] = mapped_column(String(768), default="", index=True)
+    content_fingerprint: Mapped[str] = mapped_column(String(32), default="")
+    status_investigasi: Mapped[str] = mapped_column(String(32), default="kandidat_baru",
+                                                    index=True)
+    status_pengiriman: Mapped[str] = mapped_column(String(32), default="belum_dikirim",
+                                                   index=True)
+    status_duplikasi_internal: Mapped[str] = mapped_column(
+        String(32), default="belum_diperiksa", index=True)
+    status_duplikasi_global: Mapped[str] = mapped_column(
+        String(32), default="belum_diketahui", index=True)
+    status_verifikasi_resmi: Mapped[str] = mapped_column(
+        String(32), default="belum_diketahui", index=True)
+    status_review: Mapped[str] = mapped_column(String(32), default="belum_direview")
+    risk_score: Mapped[float] = mapped_column(Float, default=0.0)
+    evidence_score: Mapped[float] = mapped_column(Float, default=0.0)
+    freshness_score: Mapped[float] = mapped_column(Float, default=0.0)
+    relationship_score: Mapped[float] = mapped_column(Float, default=0.0)
+    duplicate_risk_score: Mapped[float] = mapped_column(Float, default=0.0)
+    priority_score: Mapped[float] = mapped_column(Float, default=0.0, index=True)
+    priority_components: Mapped[str] = mapped_column(Text, default="{}")
+    priority_version: Mapped[str] = mapped_column(String(16), default="v1")
+    last_internal_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_official_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    official_source: Mapped[str] = mapped_column(String(256), default="")
+    official_checked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"),
+                                                            nullable=True)
+    claimed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    claimed_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class TilikObservation(Base):
+    """Bukti kandidat pernah ditemukan anggota tertentu (deteksi lintas anggota)."""
+    __tablename__ = "tilik_observations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    url_asli: Mapped[str] = mapped_column(String(512), default="")
+    sumber: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("candidate_id", "user_id", name="uq_tilik_observation_member"),
+    )
+
+
+class TilikOfficialCheck(Base):
+    """Hasil verifikasi resmi panitia; sumber dan waktu selalu dicatat."""
+    __tablename__ = "tilik_official_checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tilik_id: Mapped[int | None] = mapped_column(ForeignKey("tilik_records.id"),
+                                                 nullable=True, index=True)
+    candidate_id: Mapped[int | None] = mapped_column(ForeignKey("candidates.id"),
+                                                     nullable=True, index=True)
+    url: Mapped[str] = mapped_column(String(512), default="")
+    status_duplikasi_global: Mapped[str] = mapped_column(
+        String(32), default="belum_diketahui")
+    status_verifikasi_resmi: Mapped[str] = mapped_column(
+        String(32), default="belum_diketahui")
+    alasan: Mapped[str] = mapped_column(Text, default="")
+    sumber: Mapped[str] = mapped_column(String(256), default="")
+    sumber_jenis: Mapped[str] = mapped_column(String(16), default="manual")
+    external_ref: Mapped[str] = mapped_column(String(128), default="")
+    data_mentah: Mapped[str] = mapped_column(Text, default="{}")
+    diperiksa_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    diimpor_oleh: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class TilikSubmissionEvent(Base):
+    """Jejak klaim/pengiriman manual; idempotency key mencegah kirim ganda."""
+    __tablename__ = "tilik_submission_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tilik_id: Mapped[int] = mapped_column(ForeignKey("tilik_records.id"), index=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    aksi: Mapped[str] = mapped_column(String(24))
+    status: Mapped[str] = mapped_column(String(24), default="info", index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True,
+                                                        unique=True, index=True)
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+    __table_args__ = (
+        Index("uq_tilik_successful_send", "candidate_id", unique=True,
+              sqlite_where=text("aksi = 'kirim' AND status = 'terkirim'"),
+              postgresql_where=text("aksi = 'kirim' AND status = 'terkirim'")),
+    )
 
 
 class AIProvider(Base):

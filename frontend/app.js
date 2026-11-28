@@ -134,7 +134,7 @@ async function render() {
   app.replaceChildren(el("div", { class: "card" }, el("h2", null, "Memuat…")));
   const pages = { "/": pageKendali, "/jelajah": pageJelajah, "/sidik": pageSidik,
                   "/bukti": pageBukti, "/lapor": pageLapor, "/rekam": pageRekam,
-                  "/ai": pageAI };
+                  "/tilik": pageTilik, "/ai": pageAI };
   try {
     await (pages[path] || pageKendali)(app);
   } catch (e) {
@@ -154,9 +154,33 @@ async function pageKendali(app) {
     el("div", { class: "grid" },
       kpi(k.total, "Kandidat"), kpi(k.terindikasi_ilegal, "Terindikasi ilegal"),
       kpi(k.duplikat, "Duplikat"), kpi(d.antrean.antrian || 0, "Antrean"),
-      kpi(d.laporan.jumlah, "Laporan"), kpi(d.sumber_daya.rss_mb + "MB", "RAM")),
+      kpi(d.laporan.jumlah, "Laporan"), kpi(d.sumber_daya.rss_mb + "MB", "RAM"),
+      d.tilik ? kpi(d.tilik.total_kandidat, "Tilik total") : null,
+      d.tilik ? kpi(d.tilik.siap_dikirim, "Tilik siap kirim") : null,
+      d.tilik ? kpi(d.tilik.terkirim, "Tilik terkirim") : null,
+      d.tilik ? kpi(d.tilik.valid_resmi, "Valid resmi") : null),
     card("Per status", table(["Status", "Jml"], statusRows)),
     card("Per kategori", table(["Kategori", "Jml"], kategoriRows)),
+    d.tilik ? card("Tilik — kompetisi",
+      table(["Metrik", "Nilai"], [
+        ["Total kandidat", d.tilik.total_kandidat],
+        ["Unik internal", d.tilik.unik_internal],
+        ["Disetujui", d.tilik.disetujui],
+        ["Siap dikirim", d.tilik.siap_dikirim],
+        ["Cadangan", d.tilik.cadangan],
+        ["Terkirim manual", d.tilik.terkirim],
+        ["Menunggu verifikasi", d.tilik.menunggu],
+        ["Valid resmi", d.tilik.valid_resmi],
+        ["Ditolak resmi", d.tilik.ditolak_resmi],
+        ["Duplikat resmi", d.tilik.duplikat_resmi],
+        ["Belum diketahui resmi", d.tilik.belum_diketahui_resmi],
+        ["Tingkat duplikasi resmi", d.tilik.tingkat_duplikasi == null ? "BELUM DIKETAHUI" : d.tilik.tingkat_duplikasi],
+        ["Rata-rata investigasi (s)", d.tilik.rata2_investigasi_s == null ? "—" : d.tilik.rata2_investigasi_s],
+        ["Rata-rata review (s)", d.tilik.rata2_review_manusia_s == null ? "—" : d.tilik.rata2_review_manusia_s],
+        ["Rata-rata setuju → kirim (s)", d.tilik.rata2_persetujuan_ke_kirim_s == null ? "—" : d.tilik.rata2_persetujuan_ke_kirim_s],
+        ["Poin resmi", "BELUM DIKETAHUI (hanya dari panitia)"],
+      ]),
+      el("p", { class: "muted" }, d.tilik.catatan)) : null,
     card("Mode & keamanan",
       el("p", null, "Mode: ", el("strong", null, d.mode), " · Kill switch jaringan: ",
         d.network_kill_switch ? el("span", { class: "err" }, "AKTIF") : el("span", { class: "ok" }, "nonaktif"),
@@ -668,6 +692,215 @@ async function pageAI(app) {
     await Promise.all([loadProviders(), loadUsage()]);
   } catch (e) { setStatus(e.message, true); }
   paint();
+}
+
+const TILIK_QUEUES = ["investigasi", "review_manusia", "siap_kirim", "cadangan",
+                      "duplikat", "ditolak", "menunggu_verifikasi", "valid"];
+const TILIK_INTERNAL = ["kandidat_baru", "menunggu_investigasi", "sedang_diperiksa",
+                        "butuh_bukti_tambahan", "menunggu_validasi_manusia", "disetujui",
+                        "ditolak", "kandidat_cadangan", "siap_dikirim"];
+
+function tilikNum(value, digits = 2) {
+  return value == null || value === "" ? "—" : Number(value).toFixed(digits);
+}
+
+async function pageTilik(app) {
+  let resmi = { api: false, api_alasan: "status resmi belum dimuat" };
+  const status = el("p", { class: "muted" });
+  const listHost = el("div");
+  const detailHost = el("div");
+  const queue = el("select", null, el("option", { value: "" }, "semua antrean"),
+    ...TILIK_QUEUES.map((q) => el("option", { value: q }, q)));
+  const statusFilter = el("select", null, el("option", { value: "" }, "semua status"),
+    ...TILIK_INTERNAL.map((s) => el("option", { value: s }, s)));
+  const q = el("input", { placeholder: "Cari URL…" });
+  const setStatus = (text, bad) => { status.textContent = text; status.className = bad ? "err" : "muted"; };
+  const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body || {}) }).then(readJson);
+
+  const load = async () => {
+    const query = new URLSearchParams({ per_page: "50" });
+    if (queue.value) query.set("antrean", queue.value);
+    if (statusFilter.value) query.set("status", statusFilter.value);
+    if (q.value.trim()) query.set("q", q.value.trim());
+    const d = await readJson(await api("/tilik/records?" + query.toString()));
+    const rows = d.items.map((r) => [
+      r.candidate_id, r.url, tilikNum(r.priority_score),
+      el("span", { class: "badge " + (r.antrean === "duplikat" || r.antrean === "ditolak" ? "bad" : "warn") }, r.antrean),
+      r.status_investigasi, r.status_pengiriman, r.status_duplikasi_internal,
+      r.status_duplikasi_global, r.status_verifikasi_resmi, r.status_review,
+      r.claimed_by ? ("#" + r.claimed_by) : "—",
+      el("button", { class: "ghost", onclick: () => showDetail(r.candidate_id) }, "Detail"),
+    ]);
+    listHost.replaceChildren(table(
+      ["#", "URL", "Prioritas", "Antrean", "Investigasi", "Kirim", "Dup internal",
+       "Global", "Resmi", "Review", "Klaim", ""],
+      rows, "Belum ada rekaman Tilik"));
+  };
+
+  const act = async (path, body, pesan) => {
+    try {
+      const d = await post(path, body);
+      setStatus(pesan || "Aksi selesai.");
+      await load();
+      return d;
+    } catch (e) { setStatus(e.message, true); return null; }
+  };
+
+  const showDetail = async (id) => {
+    detailHost.replaceChildren(el("p", { class: "muted" }, "Memuat detail…"));
+    try {
+      const d = await readJson(await api("/tilik/records/" + id));
+      const r = d.record;
+      const komponen = (r.priority_components && r.priority_components.skor) || {};
+      const bobot = (r.priority_components && r.priority_components.bobot) || {};
+      const komponenRows = Object.keys(komponen).map((k) => [k, tilikNum(komponen[k], 4), tilikNum(bobot[k], 4)]);
+      const resmiRows = d.riwayat.pemeriksaan_resmi.map((c) => [
+        fmtDate(c.diperiksa_at), c.status_verifikasi_resmi, c.status_duplikasi_global,
+        c.sumber, c.sumber_jenis, c.alasan || "—"]);
+      const kirimRows = d.riwayat.pengiriman.map((e) => [
+        fmtDate(e.created_at), e.aksi, e.status, e.idempotency_key || "—", e.catatan || "—"]);
+      const reviewRows = d.riwayat.review_sidik.map((e) => [
+        fmtDate(e.created_at), e.dari, e.ke, e.alasan || "—"]);
+      const antre = (target, label, cls) => el("button", { class: cls || "ghost", onclick: async () => {
+        await act("/tilik/records/" + id + "/antrean", { antrean: target }, "Antrean: " + target);
+        await showDetail(id);
+      } }, label);
+      const key = el("input", {
+        value: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        placeholder: "idempotency key 8-64 karakter",
+      });
+      const hasil = el("select", null, ...["terkirim", "gagal", "tidak_pasti", "menunggu"]
+        .map((v) => el("option", { value: v }, v)));
+      const catatan = el("input", { placeholder: "catatan pengiriman manual" });
+      const officialBtn = el("button", {
+        disabled: !d.resmi.api,
+        title: d.resmi.api ? "Panggil API resmi yang sudah diizinkan admin" : d.resmi.api_alasan,
+        onclick: async () => {
+          const out = await act("/tilik/records/" + id + "/official/check", {}, "Pemeriksaan resmi selesai.");
+          if (out) await showDetail(id);
+        },
+      }, "Periksa API resmi");
+      detailHost.replaceChildren(el("div", { class: "card" },
+        el("h2", null, "Detail Tilik #" + r.candidate_id),
+        el("p", null, el("strong", null, r.url), " · ", r.host, " · ", r.path,
+          " · ", r.simulasi ? el("span", { class: "badge warn" }, "SIMULASI") : el("span", { class: "badge idle" }, "nyata")),
+        el("p", { class: "muted" }, "Status dipisah: investigasi internal, pengiriman, duplikasi internal, global, verifikasi resmi, dan review. Duplikasi internal bukan putusan panitia."),
+        table(["Field", "Nilai"], [
+          ["dedupe_key", r.dedupe_key || "—"],
+          ["Prioritas", tilikNum(r.priority_score)],
+          ["Risk / bukti / freshness / relasi / dup", [r.risk_score, r.evidence_score, r.freshness_score, r.relationship_score, r.duplicate_risk_score].map((v) => tilikNum(v, 4)).join(" / ")],
+          ["Pemeriksaan internal", fmtDate(r.last_internal_check_at)],
+          ["Pemeriksaan resmi", fmtDate(r.last_official_check_at) + " · " + (r.official_source || "BELUM DIKETAHUI")],
+          ["Observasi anggota", r.observasi_anggota],
+          ["Klaim", r.claimed_by ? ("pengguna #" + r.claimed_by + " hingga " + fmtDate(r.claimed_until)) : "belum diklaim"],
+          ["Catatan", r.catatan || "—"],
+        ]),
+        el("h2", null, "Komponen prioritas"),
+        table(["Komponen", "Skor", "Bobot"], komponenRows),
+        el("h2", null, "Aksi"),
+        el("div", { class: "row" },
+          el("button", { onclick: async () => {
+            const out = await act("/tilik/records/" + id + "/periksa", {}, "Pemeriksaan internal selesai.");
+            if (out) await showDetail(id);
+          } }, "Periksa duplikasi internal"),
+          antre("investigasi", "Investigasi"),
+          antre("review_manusia", "Review manusia"),
+          antre("siap_kirim", "Siap kirim"),
+          antre("cadangan", "Jadikan cadangan")),
+        el("div", { class: "row" },
+          el("button", { class: "ghost", onclick: async () => {
+            await act("/tilik/records/" + id + "/klaim", {}, "Klaim pengiriman aktif 15 menit.");
+            await showDetail(id);
+          } }, "Klaim kirim"),
+          el("button", { class: "ghost", onclick: async () => {
+            await act("/tilik/records/" + id + "/lepas", {}, "Klaim dilepas.");
+            await showDetail(id);
+          } }, "Lepas klaim")),
+        el("h2", null, "Catat pengiriman manual (bukan submit otomatis)"),
+        el("div", { class: "grid" },
+          el("div", null, el("label", null, "Idempotency key"), key),
+          el("div", null, el("label", null, "Hasil"), hasil),
+          el("div", null, el("label", null, "Catatan"), catatan)),
+        el("div", { class: "row", style: "margin-top:.5rem" },
+          el("button", { onclick: async () => {
+            const out = await act("/tilik/records/" + id + "/kirim", {
+              idempotency_key: key.value.trim(), hasil: hasil.value, catatan: catatan.value.trim(),
+            }, "Pengiriman manual dicatat.");
+            if (out) await showDetail(id);
+          } }, "Catat hasil")),
+        el("h2", null, "Verifikasi resmi"),
+        el("div", { class: "row" }, officialBtn,
+          el("span", { class: d.resmi.api ? "ok" : "err" },
+            d.resmi.api ? "API resmi aktif dan diizinkan." : ("Nonaktif: " + d.resmi.api_alasan))),
+        el("p", { class: "muted" }, d.resmi.catatan),
+        table(["Waktu", "Resmi", "Global", "Sumber", "Jenis", "Alasan"], resmiRows, "Belum ada hasil resmi"),
+        el("h2", null, "Riwayat pengiriman"),
+        table(["Waktu", "Aksi", "Hasil", "Idempotency", "Catatan"], kirimRows, "Belum ada pengiriman"),
+        el("h2", null, "Riwayat review Sidik"),
+        table(["Waktu", "Dari", "Ke", "Alasan"], reviewRows, "Belum ada review")));
+    } catch (e) {
+      detailHost.replaceChildren(el("div", { class: "card" }, el("p", { class: "err" }, e.message)));
+    }
+  };
+
+  const format = el("select", null, ...[["manual", "Manual"], ["csv", "CSV"], ["json", "JSON"]]
+    .map(([v, t]) => el("option", { value: v }, t)));
+  const imporUrl = el("input", { placeholder: "https://contoh.example/laporan" });
+  const imporStatus = el("select", null, ...["belum_diketahui", "menunggu", "valid", "ditolak", "duplikat"]
+    .map((v) => el("option", { value: v }, v)));
+  const imporDup = el("select", null, ...["belum_diketahui", "tidak_duplikat", "duplikat"]
+    .map((v) => el("option", { value: v }, v)));
+  const imporSumber = el("input", { placeholder: "sumber resmi (wajib dicatat)" });
+  const imporRef = el("input", { placeholder: "external_ref (opsional, idempoten)" });
+  const imporAlasan = el("input", { placeholder: "alasan/putusan panitia (opsional)" });
+  const imporContent = el("textarea", { placeholder: "CSV/JSON hasil resmi; hanya teks yang Anda miliki" });
+  const doImport = async () => {
+    const payload = { format: format.value, sumber: imporSumber.value.trim() };
+    if (format.value === "manual") {
+      Object.assign(payload, {
+        url: imporUrl.value.trim(), status_resmi: imporStatus.value,
+        status_duplikasi: imporDup.value, external_ref: imporRef.value.trim(),
+        alasan: imporAlasan.value.trim(),
+      });
+    } else {
+      payload.content = imporContent.value;
+    }
+    try {
+      const d = await post("/tilik/official/import", payload);
+      setStatus("Resmi diimpor: " + d.diimpor + " · tidak ditemukan: " + d.tidak_ditemukan.length +
+        " · idempoten: " + d.idempoten.length + ". Tidak ada pengiriman otomatis.");
+      await load();
+    } catch (e) { setStatus(e.message, true); }
+  };
+
+  try {
+    resmi = await readJson(await api("/tilik/official/availability"));
+  } catch (e) { setStatus(e.message, true); }
+  app.replaceChildren(
+    el("h1", null, "Tilik"),
+    status,
+    card("Ringkasan Tilik", listHost),
+    card("Cari & filter",
+      el("div", { class: "row" }, q, queue, statusFilter,
+        el("button", { class: "ghost", onclick: load }, "Terapkan"),
+        el("button", { class: "ghost", onclick: async () => { await act("/tilik/rintis", {}, "Rintis selesai."); await load(); } }, "Rintis kandidat lama"),
+        el("button", { class: "ghost", onclick: async () => { await act("/tilik/cadangan/ambil", {}, "Cadangan diambil bila lolos integritas."); await load(); } }, "Ambil cadangan"))),
+    card("Impor hasil resmi panitia",
+      el("p", { class: "muted" }, "Hanya manual/CSV/JSON milik Anda atau API resmi yang dikonfigurasi admin. Tanpa hasil resmi, status global tetap BELUM DIKETAHUI. Tidak ada endpoint panitia atau akun peserta lain."),
+      el("div", { class: "grid" },
+        el("div", null, el("label", null, "Format"), format),
+        el("div", null, el("label", null, "Sumber"), imporSumber),
+        el("div", null, el("label", null, "URL (manual)"), imporUrl),
+        el("div", null, el("label", null, "Status resmi"), imporStatus),
+        el("div", null, el("label", null, "Status duplikasi"), imporDup),
+        el("div", null, el("label", null, "External ref"), imporRef),
+        el("div", null, el("label", null, "Alasan"), imporAlasan)),
+      el("label", { style: "margin-top:.5rem" }, "Isi CSV/JSON"), imporContent,
+      el("div", { class: "row", style: "margin-top:.5rem" },
+        el("button", { onclick: doImport }, "Impor hasil resmi"))),
+    detailHost);
+  try { await load(); }
+  catch (e) { setStatus(e.message, true); }
 }
 
 async function init() {

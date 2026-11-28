@@ -187,6 +187,8 @@ def import_urls(db: Session, urls: list[str], source_id: int | None = None,
                           "error": "kunci deduplikasi bentrok (race)"})
             ringkasan["duplikat"] += 1
             continue
+        from .tilik import ensure_record
+        ensure_record(db, cand, user_id=user_id, sumber="jelajah")
         if source is not None:
             source.consume(1)
         audit_fn(db, "jelajah", "kandidat_dibuat", subjek=raw,

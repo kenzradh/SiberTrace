@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sibertrace.api import router
 from sibertrace.deps import get_user
 from sibertrace.routers.ai_providers import router as ai_providers_router
+from sibertrace.routers.tilik import router as tilik_router
 from sibertrace.security import COOKIE_NAME, require_perm
 
 
@@ -18,12 +19,13 @@ EXPECTED_ROLE_PERMS = {
     "admin": {"*"},
     "analyst": {"kendali:read", "jelajah:read", "jelajah:write", "pipeline:run",
                 "sidik:read", "bukti:read", "bukti:write", "lapor:read",
-                "rekam:read", "settings:read"},
+                "rekam:read", "settings:read", "tilik:read"},
     "reviewer": {"kendali:read", "jelajah:read", "sidik:read", "sidik:review",
                  "bukti:read", "bukti:write", "lapor:read", "rekam:read",
-                 "settings:read"},
+                 "settings:read", "tilik:read"},
     "operator": {"kendali:read", "jelajah:read", "sidik:read", "bukti:read",
-                 "lapor:read", "lapor:manage", "rekam:read"},
+                 "lapor:read", "lapor:manage", "rekam:read",
+                 "tilik:read", "tilik:manage", "tilik:official"},
     "unknown": set(),
 }
 PUBLIC_ROUTES = {
@@ -55,7 +57,7 @@ def _inventory(routes):
     }
 
 
-ROUTES = _inventory([*router.routes, *ai_providers_router.routes])
+ROUTES = _inventory([*router.routes, *ai_providers_router.routes, *tilik_router.routes])
 PROTECTED = [(method, path) for (method, path), (_, guards) in ROUTES.items() if guards]
 DENIED_ROLES = [
     (method, path, role)

@@ -81,6 +81,16 @@ def seed(db, settings: Settings, run_pipeline: bool = True) -> dict:
     _set(db, "ai.provider", "none")
     _set(db, "ai.model", "")
     _set(db, "ai.egress_test", "false")
+    _set(db, "tilik.weights", _json({
+        "risk": 0.30, "evidence": 0.20, "freshness": 0.10,
+        "relationship": 0.10, "review": 0.15, "official": 0.10,
+        "duplicate_risk": 0.05}))
+    _set(db, "tilik.official_api", _json({
+        "enabled": False, "url": "", "sumber": "", "timeout_s": 10,
+        "catatan": "API resmi hanya dipakai bila dikonfigurasi dan diizinkan eksplisit."}))
+    _set(db, "izin.tilik_api", _json({
+        "allowed": False, "allowed_by": None, "allowed_at": None,
+        "catatan": "terkunci default; bukan akses ke akun peserta lain"}))
     # Persyaratan terpisah, semuanya terkunci.
     _set(db, "izin.jaringan", _json({"allowed": False, "allowed_by": None,
                                      "allowed_at": None, "catatan": "terkunci default"}))

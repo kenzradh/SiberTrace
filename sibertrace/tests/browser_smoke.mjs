@@ -48,7 +48,7 @@ assert(await evaluate(`new Promise(resolve => {
   const check = () => document.querySelector('nav') ? resolve(true) : setTimeout(check,50);
   check();
 })`));
-for (const route of ["/", "/jelajah", "/sidik", "/bukti", "/lapor", "/ai", "/rekam"]) {
+for (const route of ["/", "/jelajah", "/sidik", "/bukti", "/lapor", "/tilik", "/ai", "/rekam"]) {
   await evaluate(`location.hash=${JSON.stringify(route)}`);
   await new Promise(resolve => setTimeout(resolve, 200));
   assert(await evaluate(`document.body.innerText.length > 100`), route);
@@ -134,5 +134,17 @@ assert(await evaluate(`(() => {
   document.body.append(node);
   return node.textContent === payload && node.children.length === 0 && !window.__smokeXss;
 })()`), "unsafe DOM rendering");
-console.log("browser login, seven routes, AI provider mock flow, literal DOM payload: PASS");
+await evaluate(`location.hash="/tilik"`);
+await waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Detail')`, "tombol detail Tilik");
+assert(await evaluate(`(() => {
+  const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Detail');
+  if (!button) return false;
+  button.click(); return true;
+})()`), "buka detail Tilik");
+await waitFor(`document.body.textContent.includes('Detail Tilik #')`, "panel detail Tilik");
+assert(await evaluate(`(() => {
+  const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Periksa API resmi');
+  return !!button && button.disabled && document.body.textContent.includes('Nonaktif:');
+})()`), "API resmi terkunci dengan alasan");
+console.log("browser login, eight routes, AI provider mock flow, Tilik lock notice, literal DOM payload: PASS");
 socket.close();

@@ -1,0 +1,148 @@
+# Tilik — Deduplikasi, Prioritas, dan Antrean Kompetisi
+
+Tilik bukan modul utama baru. Ia adalah lapisan lintas modul untuk menjawab satu
+masalah kompetisi: **jangan menghabiskan kuota pada kandidat yang sama, dan
+jangan menyebut sesuatu duplikat resmi tanpa keputusan panitia.**
+
+Integrasi: Jelajah/Saring (kandidat + kunci dedup), Sidik (keputusan manusia),
+Bukti (integritas), Lapor (laporan historis), Kendali (statistik), Tameng
+(izin/role), Rekam (audit). Rintis, Lacak, dan Pantau tidak ditambahkan sebagai
+modul terpisah; kemampuannya ada di Tilik (`rintis_sync`, `lacak_riwayat`,
+`pantau_ringkasan`).
+
+## Batas yang tidak dilanggar
+
+- Tidak ada akses ke endpoint internal panitia, database peserta lain, atau akun
+  peserta lain.
+- Tidak ada submit otomatis. Tilik hanya mencatat pengiriman manual operator.
+- Submit tidak pernah dipakai sebagai probing.
+- Klaim Tilik hanya mengunci operator pada instalasi ini. Klaim tersebut tidak
+  mengunci peserta lain pada server panitia dan bukan bukti kepemilikan laporan.
+- Probabilitas/skor duplikasi adalah indikasi internal, bukan fakta. Status
+  resmi tetap `BELUM DIKETAHUI` sampai hasil sah diimpor.
+- Poin resmi tidak diprediksi. Poin hanya berasal dari hasil panitia.
+
+## Status terpisah
+
+Satu rekaman Tilik menyimpan enam status yang tidak saling menimpa:
+
+| Field | Nilai |
+|---|---|
+| `status_investigasi` | `kandidat_baru`, `menunggu_investigasi`, `sedang_diperiksa`, `butuh_bukti_tambahan`, `menunggu_validasi_manusia`, `disetujui`, `ditolak`, `kandidat_cadangan`, `siap_dikirim` |
+| `status_pengiriman` | `belum_dikirim`, `sedang_dikirim_operator`, `dikirim_manual`, `menunggu_hasil`, `pengiriman_gagal`, `pengiriman_tidak_pasti` |
+| `status_duplikasi_internal` | `belum_diperiksa`, `unik`, `perlu_review`, `kemiripan_konten`, `duplikat_internal`, `duplikat_aturan_kompetisi` |
+| `status_duplikasi_global` | `belum_diketahui`, `tidak_duplikat`, `duplikat` |
+| `status_verifikasi_resmi` | `belum_diketahui`, `menunggu`, `valid`, `ditolak`, `duplikat` |
+| `status_review` | `belum_direview`, `menunggu`, `disetujui`, `ditolak` |
+
+`BELUM DIKETAHUI` bukan nilai kosong yang boleh ditebak. Tanpa impor resmi atau
+API resmi yang diizinkan, status global dan verifikasi resmi tetap tidak diketahui.
+
+## Lapisan deduplikasi
+
+1. URL persis sama.
+2. URL setelah normalisasi (`normalize_url`).
+3. Kunci aturan kompetisi (`dedupe_key`; domain lowercase, `www`/query/fragment/
+   trailing slash dibuang, path case-sensitive).
+4. Pengiriman internal yang sudah tercatat.
+5. Observasi lintas anggota pada instalasi yang sama.
+6. Kemiripan konten memakai SimHash 64-bit, terpisah dari aturan kompetisi.
+7. Laporan historis dan item laporan.
+8. Pemeriksaan global resmi **hanya** lewat impor manual/CSV/JSON atau API yang
+   dikonfigurasi dan diizinkan eksplisit.
+
+Saring sudah menolak duplikat kunci sebelum kandidat dibuat. Tilik tetap
+memeriksa lapisan lain untuk data lama, kemiripan konten, dan temuan lintas
+anggota. SimHash tidak pernah dipakai sebagai putusan resmi.
+
+## Prioritas
+
+Skor 0–100, disimpan bersama komponen dan bobotnya:
+
+```text
+risk 0.30 + evidence 0.20 + freshness 0.10 + relationship 0.10
++ review 0.15 + official 0.10 - duplicate_risk 0.05
+```
+
+Bobot dapat diubah lewat `SystemSetting` kunci `tilik.weights`. Komponen
+disimpan di `priority_components`, sehingga keputusan bisa dijelaskan dan
+diaudit. Poin resmi tidak memakai skor ini.
+
+## Antrean
+
+`investigasi`, `review_manusia`, `siap_kirim`, `cadangan`, `duplikat`, `ditolak`,
+`menunggu_verifikasi`, `valid`.
+
+Masuk `siap_kirim` memerlukan persetujuan manusia dan lolos pemeriksaan
+integritas bukti. Ini bukan pengiriman; pengiriman tetap aksi manual terpisah.
+
+## Klaim, idempotensi, dan kirim ganda
+
+- Klaim memakai lease 15 menit dan `UPDATE ... WHERE` bersyarat.
+- `idempotency_key` 8–64 karakter unik; pengulangan hasil yang sama
+  mengembalikan event lama.
+- Indeks unik parsial `uq_tilik_successful_send` menjamin maksimal satu event
+  `kirim`/`terkirim` per kandidat, termasuk bila UI/retry mencoba lagi.
+- Bukti diverifikasi ulang sebelum masuk `siap_kirim` dan sebelum mencatat hasil.
+  Bukti berubah/hilang mencabut kelayakan, bukan diam-diam diloloskan.
+- Konflik klaim/status mengembalikan 409; tidak ada penimpaan diam-diam.
+
+## Verifikasi resmi
+
+Urutan yang didukung:
+
+1. **Manual** — satu baris dengan URL, status resmi, status duplikasi, sumber,
+   alasan, `external_ref`.
+2. **CSV** — header wajib `url`; kolom dikenal saja; maksimal 2000 baris.
+3. **JSON** — daftar hasil atau objek `results`.
+4. **API resmi** — hanya bila admin mengisi `tilik.official_api`, memberi
+   `izin.tilik_api` dengan `allowed_by`, profil/mode mengizinkan jaringan, dan
+   kill switch jaringan terbuka. URL divalidasi lewat `fetch_guarded` (SSRF guard).
+
+Tanpa salah satu jalur itu, tombol API dinonaktifkan dan UI menampilkan alasannya.
+Data simulasi tidak boleh diimpor sebagai hasil resmi pada profil non-simulasi.
+Impor tidak mengirim kandidat pengganti secara otomatis; kandidat cadangan hanya
+disarankan.
+
+## API dan izin
+
+Semua route memerlukan sesi valid.
+
+| Route | Permission |
+|---|---|
+| `GET /api/tilik/ringkasan`, `GET /api/tilik/records`, detail/riwayat, availability | `tilik:read` |
+| `POST /api/tilik/rintis`, periksa, antrean, klaim, lepas, kirim, ambil cadangan | `tilik:manage` |
+| `POST /api/tilik/official/import`, `.../official/check` | `tilik:official` |
+
+Role: analyst/reviewer mendapat `tilik:read`; operator mendapat
+`tilik:read`, `tilik:manage`, `tilik:official`; admin `*`. Frontend bukan batas
+otorisasi.
+
+## Simulator offline
+
+```bash
+python -m sibertrace.tilik_sim --n 120 --seed 7
+```
+
+Simulator membuat DB sementara berprofil `simulasi`, menjalankan Saring,
+deduplikasi, prioritas, cadangan, klaim/kirim manual, impor resmi sintetis, dan
+percobaan kirim ganda. Tidak ada jaringan dan tidak menyentuh DB profil nyata.
+Hasil benchmark aktual dicatat di [HASIL-PENGUJIAN](../HASIL-PENGUJIAN.md).
+
+## Tes
+
+`sibertrace/tests/test_tilik.py` mencakup URL/normalisasi/kompetisi, kemiripan
+konten, lintas anggota, laporan historis, bobot prioritas, klaim atomik dan
+bersamaan, idempotensi, kirim ganda, status resmi tidak diketahui, API tidak
+berizin, impor resmi, pemisahan simulasi, integritas bukti, cadangan, dan
+serialisasi. `test_tilik_sim.py` menguji simulator. Matriks otorisasi memuat
+router Tilik.
+
+## Sisa batas
+
+- Uji race klaim bersamaan memakai dua sesi SQLite pada satu host; belum uji
+  multi-host/PostgreSQL.
+- API resmi belum diuji terhadap layanan panitia nyata; hanya gate dan parsing.
+- Klaim instalasi ini tidak memberi hak apa pun pada server panitia.
+- SimHash adalah heuristik; ambang 10 bit dapat berubah bila data nyata berbeda.
+- Belum ada prediksi poin atau keputusan duplikat resmi otomatis.

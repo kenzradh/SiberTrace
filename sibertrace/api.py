@@ -14,7 +14,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import integritas, mode_lock
+from . import integritas, mode_lock, tilik
 from .deps import get_db, get_user
 from .models import (ACTIVE_REPORT_STATUSES, CANDIDATE_STATUSES, OFFICIAL_STATUSES,
                      REPORT_STATUSES, AIAnalysis, AuditLog, Candidate, DomainFact,
@@ -147,6 +147,8 @@ def kendali_summary(request: Request, db: Session = Depends(get_db),
     rusage = resource.getrusage(resource.RUSAGE_SELF)
     profile = request.app.state.settings.profile
     mode = mode_lock.effective_mode(db, profile)
+    tilik_stats = tilik.pantau_ringkasan(db)
+    db.commit()
     return {
         "mode": mode,
         "profile": profile,
@@ -167,6 +169,7 @@ def kendali_summary(request: Request, db: Session = Depends(get_db),
             "ts": a.ts.isoformat() if a.ts else None, "modul": a.modul, "aksi": a.aksi,
             "subjek": a.subjek} for a in aktivitas],
         "jadwal": json.loads(jadwal.value) if jadwal else None,
+        "tilik": tilik_stats,
     }
 
 
