@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pydantic import PrivateAttr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROFILES = ("simulasi", "investigasi", "kompetisi")
@@ -10,6 +11,15 @@ PROFILES = ("simulasi", "investigasi", "kompetisi")
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SIBERTRACE_", env_file=".env", extra="ignore")
+    _network_breaker: object = PrivateAttr(default=None)
+
+    @property
+    def network_breaker(self):
+        # ponytail: state per Settings/proses; multi-proses perlu pemutus bersama.
+        if self._network_breaker is None:
+            from .ssrf import NetworkBreaker
+            self._network_breaker = NetworkBreaker(self.network_breaker_threshold)
+        return self._network_breaker
 
     # Profil data (isolasi): simulasi | investigasi | kompetisi.
     # Profil menentukan berkas DB + direktori bukti; mode aktif wajib sama.

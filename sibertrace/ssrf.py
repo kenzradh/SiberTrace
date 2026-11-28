@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 import socket
 import subprocess
 import sys
 import time
+import zlib
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -131,6 +133,10 @@ def fetch_guarded(url: str, max_bytes: int = 512_256, timeout_s: float = 10.0,
     if breaker is not None:
         breaker.check()
     total_limit = max_total_seconds if max_total_seconds is not None else timeout_s * (max_redirects + 1)
+    if (max_bytes <= 0 or max_redirects < 0
+            or any(not math.isfinite(v) or v <= 0
+                   for v in (timeout_s, total_limit, max_decompress_ratio))):
+        raise NetworkBlocked("batas jaringan tidak valid")
     deadline = time.monotonic() + total_limit
     current = url
     seen: list[str] = []
@@ -153,8 +159,12 @@ def fetch_guarded(url: str, max_bytes: int = 512_256, timeout_s: float = 10.0,
             path_q += "?" + p.query
         last_error: Exception | None = None
         for ip in ips:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise NetworkBlocked("batas waktu total habis")
             target = _pinned_target(p.scheme, ip, port, path_q)
             headers = {"User-Agent": user_agent, "Accept": "text/html,*/*",
+                       "Accept-Encoding": "gzip, deflate",
                        "Host": host if port is None else f"{host}:{port}"}
             try:
                 with httpx.Client(timeout=min(timeout_s, remaining), follow_redirects=False,
@@ -168,16 +178,37 @@ def fetch_guarded(url: str, max_bytes: int = 512_256, timeout_s: float = 10.0,
                             current = str(httpx.URL(current).join(url=loc))
                             break
                         enc = (resp.headers.get("content-encoding") or "").lower()
-                        clen = resp.headers.get("content-length")
-                        if enc and clen and clen.isdigit() and max_decompress_ratio:
-                            # Batas atas hasil dekompresi berdasarkan header terkompresi.
-                            pass  # batas keras di bawah tetap berlaku
+                        if enc not in ("", "identity", "gzip", "deflate"):
+                            raise NetworkBlocked("encoding respons tidak didukung")
+                        decoder = (zlib.decompressobj(31 if enc == "gzip" else 15)
+                                   if enc in ("gzip", "deflate") else None)
                         buf = bytearray()
-                        for chunk in resp.iter_bytes():
-                            buf.extend(chunk)
-                            if len(buf) > max_bytes:
-                                raise NetworkBlocked(
-                                    f"respons (hasil dekompresi) melebihi batas {max_bytes} byte")
+                        received = 0
+                        for chunk in resp.iter_raw(chunk_size=16384):
+                            if time.monotonic() >= deadline:
+                                raise NetworkBlocked("batas waktu total habis")
+                            received += len(chunk)
+                            if received > max_bytes:
+                                raise NetworkBlocked("respons mentah melebihi batas byte")
+                            cap = max_bytes
+                            if decoder is not None:
+                                cap = min(cap, int(received * max_decompress_ratio))
+                            allowance = cap - len(buf)
+                            try:
+                                decoded = (decoder.decompress(chunk, max(1, allowance + 1))
+                                           if decoder is not None else chunk)
+                            except zlib.error as e:
+                                raise NetworkBlocked("kompresi respons tidak valid") from e
+                            if len(decoded) > allowance:
+                                reason = "rasio dekompresi" if cap < max_bytes else "byte dekompresi"
+                                raise NetworkBlocked(f"respons melebihi batas {reason}")
+                            buf.extend(decoded)
+                            if decoder is not None and decoder.unused_data:
+                                raise NetworkBlocked("kompresi respons memiliki data tambahan")
+                        if time.monotonic() >= deadline:
+                            raise NetworkBlocked("batas waktu total habis")
+                        if decoder is not None and not decoder.eof:
+                            raise NetworkBlocked("kompresi respons terpotong")
                         if breaker is not None:
                             breaker.success()
                         return FetchResult(status=resp.status_code,

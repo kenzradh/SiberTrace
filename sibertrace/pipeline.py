@@ -89,7 +89,9 @@ def run_sisir(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
         if not mode_lock.network_allowed(db, settings.profile):
             raise StageError("akses jaringan tidak diizinkan (izin/kill switch)")
         from .ssrf import NetworkBlocked, fetch_guarded, fetch_isolated
+        breaker = settings.network_breaker
         try:
+            breaker.check()
             if settings.network_isolation:
                 res = fetch_isolated(cand.url_normatif, settings.max_response_bytes,
                                      settings.timeout_s, settings.max_redirects,
@@ -99,8 +101,14 @@ def run_sisir(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
                 res = fetch_guarded(cand.url_normatif, settings.max_response_bytes,
                                     settings.timeout_s, settings.max_redirects,
                                     max_total_seconds=settings.max_total_seconds,
-                                    max_decompress_ratio=settings.max_decompress_ratio)
+                                     max_decompress_ratio=settings.max_decompress_ratio)
+            if res.status >= 500:
+                breaker.failure()
+            else:
+                breaker.success()
         except NetworkBlocked as e:
+            if not breaker.opened:
+                breaker.failure()
             from .rekam import security_event
             security_event(db, "ssrf_block", {"url": cand.url_normatif, "alasan": str(e)[:300]})
             raise StageError(f"jaringan ditolak: {e}") from e

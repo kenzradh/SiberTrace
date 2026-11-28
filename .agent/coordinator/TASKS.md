@@ -9,6 +9,8 @@ Baseline: `5ad579b`, default simulasi; jaringan investigasi dan AI aplikasi teta
 | PR-002 | Agent 01 | Verifikasi dan perbaikan F-1/F-2; regresi F-5 biasa | Verified |
 | PR-003 | Agent 01 | Cancel terbaru dan fencing kepemilikan worker, F-3/F-4 | Verified |
 | RV-002 | Agent 02 | Review statis diff PR-003 | Completed |
+| PR-004 | Agent 01 | Batas dekompresi, deadline kooperatif, breaker pipeline F-6/F-7 | Verified |
+| RV-003 | Agent 02 | Review statis diff PR-004 | Completed |
 | RV-001 | Agent 02 | Review diff backup dan F-1/F-2 sebelum integrasi | Completed |
 | IN-001 | Agent 01 | Review temuan, tes gabungan, dokumentasi, push | Pending |
 
