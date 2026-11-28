@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,8 +10,9 @@ from sqlalchemy import func, select
 
 from sibertrace import mata, operasi
 from sibertrace.config import Settings
-from sibertrace.models import (Candidate, Evidence, OperationEvent, RintisDomain,
-                               TilikOfficialCheck, utcnow)
+from sibertrace.models import (Candidate, Evidence, OperationEvent,
+                               OperationRun, RintisDomain, TilikOfficialCheck,
+                               utcnow)
 
 
 @pytest.fixture
@@ -136,3 +138,50 @@ def test_operasi_satu_bank_dan_siklus_terbatas(env):
 
         # Tidak ada bank kandidat kedua: semua temuan operasi ada di Candidate.
         assert db.scalar(select(func.count(Candidate.id))) == after
+
+
+def test_operasi_impor_mode_nyata_dan_checkpoint_jeda(env, monkeypatch):
+    settings, app, _ = env
+    real = SimpleNamespace(profile="investigasi", data_dir=settings.data_dir)
+    with app.state.session_factory() as db:
+        op = operasi.create(db, {
+            "nama": "Operasi Nyata",
+            "config": {"mesin": {"rintis": False, "impor": True,
+                                 "pipeline": False, "mata": False,
+                                 "lacak": False, "pantau": False},
+                       "impor_urls": ["https://operasi-nyata-uji.id/"]},
+        }, real)
+        hasil = operasi.run_cycle(db, real, op.id)
+        assert hasil["operation"]["stats"]["impor_dibuat"] == 1
+        cand = db.scalar(select(Candidate).where(
+            Candidate.host == "operasi-nyata-uji.id"))
+        assert cand is not None and cand.simulasi is False
+
+        op2 = operasi.create(db, {
+            "nama": "Operasi Jeda",
+            "config": {"mesin": {"impor": False, "pipeline": False,
+                                 "mata": False, "lacak": False,
+                                 "pantau": False},
+                       "rintis_adapter": "fixture_domain"},
+            "limits": {"max_rintis_per_siklus": 2},
+        }, settings)
+        original = operasi.rintis.start_run
+
+        def pause_after(db_, settings_, *args, **kwargs):
+            hasil_rintis = original(db_, settings_, *args, **kwargs)
+            row = db_.get(OperationRun, op2.id)
+            row.status = "dijeda"
+            db_.commit()
+            return hasil_rintis
+
+        monkeypatch.setattr(operasi.rintis, "start_run", pause_after)
+        jeda = operasi.run_cycle(db, settings, op2.id)
+        assert jeda["operation"]["status"] == "dijeda"
+        assert jeda["operation"]["checkpoint"]["siklus"] == 1
+        assert jeda["operation"]["checkpoint"]["rintis_terakhir"] == 2
+
+        monkeypatch.setattr(operasi.rintis, "start_run", original)
+        operasi.set_status(db, op2.id, "berjalan")
+        lanjut = operasi.run_cycle(db, settings, op2.id)
+        assert lanjut["operation"]["checkpoint"]["siklus"] == 2
+        assert lanjut["operation"]["checkpoint"]["rintis_terakhir"] == 4

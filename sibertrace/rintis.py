@@ -102,8 +102,9 @@ class PublicMirrorAdapter(DomainAdapter):
         "Aktif hanya setelah izin sumber dicatat.")
 
     def __init__(self, path: str, base_dir: str | None = None):
-        self.path = path
         self.base_dir = Path(base_dir).resolve() if base_dir else None
+        self.path = path or (
+            str(self.base_dir / "rintis_mirror.json") if self.base_dir else "")
 
     def discover(self, params: dict) -> list[DomainSeed]:
         raw = params.get("path") or self.path
@@ -237,7 +238,7 @@ def _record_check(db: Session, run: RintisRun, host: str, status: str, reason: s
     ))
 
 def _accept(db: Session, settings, run: RintisRun, seed: DomainSeed, host: str,
-            queue: bool) -> tuple[RintisDomain, int | None]:
+            queue: bool) -> tuple[RintisDomain, int | None, str, str]:
     now = utcnow()
     registration = _valid_registration(seed.registration_date)
     domain = db.scalar(select(RintisDomain).where(RintisDomain.host == host))
@@ -266,9 +267,11 @@ def _accept(db: Session, settings, run: RintisRun, seed: DomainSeed, host: str,
     candidate_id = None
     existing = db.scalar(select(Candidate).where(
         Candidate.host == host).order_by(Candidate.id))
+    outcome, reason = "diterima", "domain baru masuk bank kandidat"
     if existing is not None:
         domain.candidate_id = existing.id
         candidate_id = existing.id
+        outcome, reason = "duplikat", "kandidat sudah ada di bank kandidat"
     else:
         from .sources import import_urls
         result = import_urls(
@@ -276,13 +279,19 @@ def _accept(db: Session, settings, run: RintisRun, seed: DomainSeed, host: str,
             catatan=f"rintis:{run.adapter}:{seed.source_ref}"[:500],
             simulasi=(run.mode == "simulasi"), user_id=run.user_id,
             profile=settings.profile, commit=False)
-        accepted = next((r for r in result["hasil"] if r.get("status") == "dibuat"), None)
-        if accepted is not None:
-            candidate_id = accepted["candidate_id"]
+        item = next((r for r in result["hasil"] if r.get("status") == "dibuat"), None)
+        if item is not None:
+            candidate_id = item["candidate_id"]
             domain.candidate_id = candidate_id
             domain.status = "diterima"
         else:
-            domain.status = "duplikat"
+            detail = result["hasil"][0] if result["hasil"] else {}
+            status = detail.get("status", "invalid")
+            outcome = "duplikat" if status == "duplikat" else "ditolak"
+            reason = str(detail.get("error") or (
+                "kandidat sudah ada di bank kandidat"
+                if outcome == "duplikat" else "impor domain ditolak"))
+            domain.status = outcome
     if created:
         db.flush()
     if queue and candidate_id is not None:
@@ -290,7 +299,7 @@ def _accept(db: Session, settings, run: RintisRun, seed: DomainSeed, host: str,
         # Satu transaksi per item: commit di sini akan memutus cursor/check dari
         # kandidat dan membuat resume melewati item yang belum tercatat.
         start_pipeline(db, [candidate_id], commit=False)
-    return domain, candidate_id
+    return domain, candidate_id, outcome, reason
 
 def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
              queue: bool) -> dict:
@@ -353,22 +362,26 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
             domain = db.scalar(select(RintisDomain).where(RintisDomain.host == host))
             if domain is not None and domain.candidate_id is not None:
                 # Observation tetap dicatat; kandidat tidak diduplikasi.
-                domain, candidate_id = _accept(db, settings, run, seed, host, queue=False)
+                domain, candidate_id, _, _ = _accept(
+                    db, settings, run, seed, host, queue=False)
                 run.duplikat += 1
                 _record_check(db, run, host, "duplikat",
                               "domain sudah pernah diterima", seed, domain)
             else:
-                domain, candidate_id = _accept(db, settings, run, seed, host, queue)
+                domain, candidate_id, outcome, reason = _accept(
+                    db, settings, run, seed, host, queue)
                 if candidate_id is None:
-                    run.duplikat += 1
-                    _record_check(db, run, host, "duplikat",
-                                  "kandidat sudah ada di bank kandidat", seed, domain)
+                    if outcome == "ditolak":
+                        run.ditolak += 1
+                        _record_check(db, run, host, "ditolak", reason, seed, domain)
+                    else:
+                        run.duplikat += 1
+                        _record_check(db, run, host, "duplikat", reason, seed, domain)
                 else:
                     run.diterima += 1
                     if candidate_id not in accepted_ids:
                         accepted_ids.append(candidate_id)
-                    _record_check(db, run, host, "diterima",
-                                  "domain baru masuk bank kandidat", seed, domain)
+                    _record_check(db, run, host, "diterima", reason, seed, domain)
             # Tulis kumulatif setiap item agar pause eksternal tidak kehilangan
             # kandidat yang sudah diterima sebelum run berhenti.
             run.candidate_ids = json.dumps(accepted_ids)
@@ -434,7 +447,11 @@ def start_run(db: Session, settings, adapter_slug: str = "fixture_domain",
             raise RintisConflict("hanya run dijeda/gagal yang bisa dilanjutkan")
         adapter_slug = run.adapter
         params = json.loads(run.params or "{}")
-    else:
+        if user_id is not None:
+            run.user_id = user_id
+    if adapter_slug == "fixture_domain" and settings.profile != "simulasi":
+        raise RintisError("fixture_domain hanya untuk profil simulasi")
+    if resume_run_id is None:
         if adapter_slug not in ADAPTER_INFO:
             raise RintisError("adapter Rintis tidak dikenal")
         run = RintisRun(

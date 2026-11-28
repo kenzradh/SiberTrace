@@ -158,10 +158,6 @@ def set_status(db: Session, operation_id: int, status: str,
     db.commit()
     return serialize(op)
 
-def _save_checkpoint(db: Session, op: OperationRun, stats: dict) -> None:
-    op.stats = json.dumps(stats, ensure_ascii=False)
-    db.commit()
-
 def run_cycle(db: Session, settings, operation_id: int,
               user_id: int | None = None) -> dict:
     op = db.get(OperationRun, operation_id)
@@ -194,6 +190,10 @@ def run_cycle(db: Session, settings, operation_id: int,
         db.refresh(op)
         return op.status in ("dijeda", "dihentikan")
 
+    def save_progress() -> None:
+        op.checkpoint = json.dumps(checkpoint, ensure_ascii=False)
+        op.stats = json.dumps(stats, ensure_ascii=False)
+
     try:
         if engines.get("rintis"):
             _event(db, op, "rintis", "berjalan")
@@ -208,18 +208,22 @@ def run_cycle(db: Session, settings, operation_id: int,
             _event(db, op, "rintis", "selesai", hasil)
             db.commit()
         if stopped():
+            save_progress()
             return _finish_pause(db, op, stats)
         if engines.get("impor"):
             urls = config.get("impor_urls") or []
             if urls:
                 _event(db, op, "impor", "berjalan", {"urls": len(urls)})
                 db.commit()
-                hasil = import_urls(db, urls, user_id=user_id,
-                                    profile=settings.profile, commit=False)
+                hasil = import_urls(
+                    db, urls, user_id=user_id,
+                    simulasi=(settings.profile == "simulasi"),
+                    profile=settings.profile, commit=False)
                 stats["impor_dibuat"] += int(hasil["ringkasan"].get("dibuat", 0))
                 _event(db, op, "impor", "selesai", hasil["ringkasan"])
                 db.commit()
         if stopped():
+            save_progress()
             return _finish_pause(db, op, stats)
         if engines.get("pipeline"):
             _event(db, op, "saring_sisir_nalar_jejak_bukti", "berjalan")
@@ -239,6 +243,7 @@ def run_cycle(db: Session, settings, operation_id: int,
                    {"kandidat": len(ids), "job": processed})
             db.commit()
         if stopped():
+            save_progress()
             return _finish_pause(db, op, stats)
         if engines.get("mata"):
             _event(db, op, "mata", "berjalan")
@@ -260,6 +265,7 @@ def run_cycle(db: Session, settings, operation_id: int,
             _event(db, op, "mata", "selesai", {"dianalisis": done})
             db.commit()
         if stopped():
+            save_progress()
             return _finish_pause(db, op, stats)
         if engines.get("lacak"):
             _event(db, op, "lacak_jaring", "berjalan")
@@ -277,6 +283,7 @@ def run_cycle(db: Session, settings, operation_id: int,
                 "kandidat": len(recent), "pasangan": hasil.get("pasangan", 0)})
             db.commit()
         if stopped():
+            save_progress()
             return _finish_pause(db, op, stats)
         if engines.get("pantau"):
             _event(db, op, "pantau", "berjalan")
@@ -311,6 +318,8 @@ def run_cycle(db: Session, settings, operation_id: int,
     except Exception as e:  # noqa: BLE001
         db.rollback()
         op = db.get(OperationRun, operation_id)
+        op.checkpoint = json.dumps(checkpoint, ensure_ascii=False)
+        op.stats = json.dumps(stats, ensure_ascii=False)
         op.status = "gagal"
         op.error = f"{type(e).__name__}: {e}"[:2000]
         op.finished_at = utcnow()

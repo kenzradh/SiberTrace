@@ -1,10 +1,12 @@
 # Hasil Pengujian — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. Suite gabungan Phase 1 + snapshot Rintis/Lacak/Pantau/Operasi:
-**916 passed in 62.89s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
-Review independen snapshot Rintis/Lacak/Pantau/Operasi sudah dijalankan; temuan penting
-diperbaiki dengan regresi, verifikasi ulang reviewer menyusul. Semua angka berasal dari
-eksekusi nyata; gate rilis penuh belum selesai.
+**923 passed in 67.90s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
+Review independen commit `86cb036` selesai (RV-006: tanpa Critical/High, enam Medium dan
+enam Low); verifikasi ulang independen pada `0d4175f` menyatakan F1–F6 `VERIFIED`. Review
+lanjutan snapshot Rintis/Lacak/Pantau/Operasi menemukan atomisitas item Rintis, pause,
+kegagalan Pantau, dan relasi Lacak usang; semuanya diperbaiki dengan regresi. Semua angka
+berasal dari eksekusi nyata; gate rilis penuh belum selesai.
 
 ## Verifikasi Phase 1
 
@@ -22,6 +24,15 @@ eksekusi nyata; gate rilis penuh belum selesai.
   investigasi/risk/evidence → klaim → tiga transisi review → persetujuan → draf laporan →
   ekspor JSON. Probe eksternal `NETWORK_BLOCKED`, loopback hidup. Login, 12 rute, AI mock,
   kunci Tilik, dan payload HTML literal PASS. Ini bukan bukti deployment proxy/HTTPS nyata.
+- **Migrasi fresh:** `alembic upgrade head` mencapai `0006_tilik_official_ref_unique`,
+  **37 tabel**, termasuk 11 tabel baru Rintis/Lacak/Pantau/Operasi; upgrade `0005`→`0006`
+  juga diuji.
+- **Wheel:** `pip wheel . --no-deps` berhasil; 92 entri memuat `frontend/`,
+  `sibertrace/alembic.ini`, fixture `domain_sources.json`, dan modul Rintis/Lacak/Pantau/
+  Mata/Operasi.
+- **CI GitHub Actions:** commit `effe767` hijau
+  ([run 46193145262](https://github.com/kenzradh/SiberTrace/actions/runs/46193145262)).
+  Job: pytest Python 3.11/3.13, browser smoke, wheel. Release workflow baru berjalan saat tag.
 
 ## Verifikasi Phase 2
 
@@ -45,6 +56,13 @@ eksekusi nyata; gate rilis penuh belum selesai.
   menulis audit tanpa menyentuh review saat verdict tetap. Empat tes regresi baru lulus.
 
 ## Verifikasi Phase 3
+
+| Kandidat | Seed | Dedupe | Korelasi | Pasangan | RSS peak | DB |
+|---|---|---|---|---|---|---|
+| 100 | 0,04 s | 0,012 s | 0,012 s | 54 | 86,5 MB | <0,01 MB |
+| 1.000 | 0,17 s | 0,014 s | 0,048 s | 180 | 93,8 MB | <0,01 MB |
+| 10.000 | 1,77 s | 0,037 s | 0,515 s | 1.800 | 155,0 MB | 8,38 MB |
+| 100.000 | 21,18 s | 0,300 s | 6,695 s | 18.000 | 776,9 MB | 81,43 MB |
 
 - Dedupe Tilik diprofilkan dan dioptimasi: query proyeksi kolom menggantikan
   pemuatan dua entitas ORM per rekaman. Benchmark 100k pada mesin yang sama:
@@ -85,7 +103,7 @@ eksekusi nyata; gate rilis penuh belum selesai.
   kegagalan setelah append tidak menyimpan ID kandidat hantu, pause→resume
   mempertahankan kandidat, watch gagal dicoba ulang tanpa menghentikan batch
   meski kompensasi gagal, relasi usang dibersihkan, sidik rusak aman. Suite
-  **916 passed in 62.89s**.
+  **923 passed in 67.90s**.
 - Verifikasi ulang: migrasi fresh dan upgrade `0005`→`0006` (37 tabel), wheel
   92 entri dengan aset runtime, arsip 116 source/dokumen + manifest/testzip.
 - Residual: klaim Rintis/Pantau masih diuji sekuensial, bukan thread/proses
@@ -147,9 +165,9 @@ bukti seluruh tes terbaru dijalankan tanpa hasil suite di atas.
 
 ## Residual rilis yang masih terbuka
 
-1. Review independen snapshot gabungan final dan pencatatan temuannya.
-2. Sumber publik Rintis, crawling nyata, provider AI 9Router/DeepSeek/Ollama, OCR, dan Netra
-   tetap terkunci/belum diuji.
+1. Sisa Low: backfill izin `rintis_public` lama, oracle F10, batas bind F6, F7/F9.
+2. Sumber publik Rintis, crawling nyata, provider AI 9Router/DeepSeek/Ollama,
+   OCR, dan Netra tetap terkunci/belum diuji.
 3. Budget per provider belum ditegakkan terpisah dari anggaran global.
 4. Pemecahan penuh `tilik.py` menjadi paket belum dilakukan.
 5. Breaker jaringan dan heartbeat lintas host/NFS; reset operasional breaker.

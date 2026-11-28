@@ -97,11 +97,12 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
 ## Status verifikasi
 
 Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata. Snapshot
-2026-11-29: suite gabungan **916 passed in 62.89s** (Python 3.14 lokal), browser
+2026-11-29: suite gabungan **923 passed in 67.90s** (Python 3.14 lokal), browser
 E2E impor duplikat → review → ekspor PASS di namespace offline, smoke 12 rute, wheel build,
 dan migrasi fresh ke `0006_tilik_official_ref_unique` (37 tabel) lulus. CI
-GitHub Actions terverifikasi hijau `1ebc536` (test 3.11/3.13, browser, wheel);
-release workflow baru berjalan saat tag.
+GitHub Actions terverifikasi hijau `effe767` (test 3.11/3.13, browser, wheel);
+release workflow baru berjalan saat tag. Review independen RV-006 selesai;
+F1–F6 `VERIFIED` pada `0d4175f`.
 Tilik hanya memberi indikasi internal; status duplikat/verifikasi resmi tetap
 `BELUM DIKETAHUI` sampai hasil panitia diimpor melalui jalur sah. Tidak ada
 submit otomatis atau akses akun peserta lain. Sumber publik Rintis, crawling

@@ -17,15 +17,15 @@ dinaikkan hanya karena kode atau tes ada.
 
 | ID | Acceptance | Status | Bukti / residual |
 |---|---|---|---|
-| P1 | Rintis menemukan domain baru dari sumber sah, provenance, checkpoint, izin | Teruji offline; sumber publik terkunci | [RINTIS](RINTIS.md), `test_rintis_lacak_pantau.py`, `test_mata_operasi.py`. Fixture sintetis; `public_mirror` menolak tanpa izin/lisensi. Item gagal menandai run `gagal` + cursor; resume CAS. Integrasi sumber nyata belum. |
-| P2 | Lacak mengorelasikan blokir resmi dengan domain baru; skor terpisah; Jaring | Teruji offline | [LACAK](LACAK.md), `test_rintis_lacak_pantau.py`, benchmark `bench_korelasi.py`. Verdict berubah mereset review + audit. Relasi bukan bukti hukum; data lintas instalasi tidak ada. |
-| P3 | Pantau kasus/watchlist/riwayat/status blokir/jadwal/notifikasi/pause/resume/arsip/audit | Teruji offline | [PANTAU](PANTAU.md), `test_rintis_lacak_pantau.py`. `run_due` mengklaim jadwal atomik sebelum periksa; pemeriksaan nyata tunduk izin; tidak ada scheduler latar mandiri selain pemicu eksplisit/Operasi. |
+| P1 | Rintis menemukan domain baru dari sumber sah, provenance, checkpoint, izin | Teruji offline; sumber publik terkunci | [RINTIS](RINTIS.md), `test_rintis_lacak_pantau.py`, `test_mata_operasi.py`. Fixture sintetis; izin admin mengaktifkan `Source` dan `public_mirror` lokal default, termasuk kuota ditolak. Item gagal menandai run `gagal` + cursor; resume CAS; item satu transaksi; pause menyimpan `candidate_ids` kumulatif. Integrasi sumber nyata belum. |
+| P2 | Lacak mengorelasikan blokir resmi dengan domain baru; skor terpisah; Jaring | Teruji offline | [LACAK](LACAK.md), `test_rintis_lacak_pantau.py`, benchmark `bench_korelasi.py`. Keyset batch 2.000; review direset saat bukti berubah; relasi usang ditandai `tidak_terkait`, bukti dihapus, review direset dengan audit. Relasi bukan bukti hukum; data lintas instalasi tidak ada. |
+| P3 | Pantau kasus/watchlist/riwayat/status blokir/jadwal/notifikasi/pause/resume/arsip/audit | Teruji offline | [PANTAU](PANTAU.md), `test_rintis_lacak_pantau.py`. Host-only mengikat kandidat yang ada atau `belum_ada`; hasil `run_due` memuat hitungan terkunci/notifikasi; watch gagal mengembalikan jadwal + audit tanpa menghentikan batch. Pemeriksaan nyata tetap tunduk izin; tidak ada scheduler latar mandiri selain pemicu eksplisit/Operasi. |
 | P4 | Tilik dipertahankan, tidak dilebur ke satu modul besar | Sebagian | `tilik.py` + `tilik_official.py`; Rintis/Lacak/Pantau/Mata/Operasi punya modul sendiri. Pemecahan penuh `tilik.py` menjadi paket ditunda agar tidak merusak impor/API. |
-| P5 | Optimasi `check_duplicates()`; benchmark dedupe dan korelasi terpisah 100–100k | Teruji lokal | [PERFORMA](PERFORMA.md), `bench_korelasi.py`. 100k: dedupe 0,300 s (sebelum 3,327 s); korelasi 6,695 s; 18.000 pasangan; RSS 776,9 MB. Bukan SLA. |
+| P5 | Optimasi `check_duplicates()`; benchmark dedupe dan korelasi terpisah 100–100k | Teruji lokal | [PERFORMA](PERFORMA.md), `bench_korelasi.py`. 100k: dedupe 0,300 s (sebelum 3,327 s); korelasi 6,695 s; 18.000 pasangan; RSS 776,9 MB. Analisis memakai batch 2.000; RSS termasuk seed. Bukan SLA. |
 | P6 | Pusat provider AI: kustom, katalog, impor, routing, fallback, health, budget, Playground, banding, pemisahan konfigurasi, 9Router, `secret.key`, backup | Sebagian | [AI-9ROUTER](AI-9ROUTER.md), `test_ai_provider_center.py`, `test_pipeline.py`. Mock/offline teruji; provider nyata belum. Budget per provider belum ditegakkan terpisah. |
-| P7 | Satu Operasi: Rintis + Lacak + Pantau + Impor→Saring→Sisir→Nalar+Mata+Jejak→Jaring+Bukti→Sidik→Tilik→Lapor, satu bank | Sebagian | [OPERASI](OPERASI.md), `test_mata_operasi.py`. Otomatis sampai Pantau; tahap `sidik_tilik_lapor` hanya melaporkan kesiapan. Sidik/persetujuan/kirim/laporan tetap manusia. |
-| P8 | Dokumentasi sesuai implementasi dan batas | Terverifikasi lokal | README, TILIK, RINTIS, LACAK, PANTAU, OPERASI, AI-9ROUTER, STATUS-FITUR, AUDIT, HASIL, PROGRES, PERFORMA diperbarui pada 2026-11-29. `app.js` dipecah ke `pages-ops.js`. |
-| P9 | Review independen dan hasil aktual dicatat | Belum selesai | Reviewer independen belum dijalankan pada snapshot final ini. Lihat bagian bawah. |
+| P7 | Satu Operasi: Rintis + Lacak + Pantau + Impor→Saring→Sisir→Nalar+Mata+Jejak→Jaring+Bukti→Sidik→Tilik→Lapor, satu bank | Sebagian | [OPERASI](OPERASI.md), `test_mata_operasi.py`. Impor mengikuti profil (nyata vs simulasi); checkpoint bertahan saat jeda/gagal. Otomatis sampai Pantau; tahap `sidik_tilik_lapor` hanya melaporkan kesiapan. Sidik/persetujuan/kirim/laporan tetap manusia. |
+| P8 | Dokumentasi sesuai implementasi dan batas | Terverifikasi lokal | README, TILIK, RINTIS, LACAK, PANTAU, OPERASI, AI-9ROUTER, STATUS-FITUR, AUDIT, HASIL, PROGRES, PERFORMA, AUTHORIZATION disinkronkan pada 2026-11-29; drift tabel otorisasi/LACAK yang ditemukan reviewer sudah diperbaiki. Reviewer independen memverifikasi dokumentasi pada `0d4175f`; sisa Low dicatat di residual. |
+| P9 | Review independen dan hasil aktual dicatat | Terverifikasi lokal | RV-006 mencatat review independen commit `86cb036`: tanpa Critical/High, enam Medium dan enam Low. Verifikasi ulang independen pada `0d4175f` menyatakan F1–F6 `VERIFIED`, tanpa regresi runtime baru; review lanjutan snapshot Rintis/Lacak/Pantau/Operasi juga diperbaiki dengan regresi. Sisa Low (backfill izin, oracle F10, batas bind F6, F7/F9) tercatat. |
 
 ## Modul dan lapisan
 
@@ -62,7 +62,7 @@ dinaikkan hanya karena kode atau tes ada.
 
 Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 
-- Suite penuh gabungan: **916 passed, 0 failed, 62,89 s** (run langsung; Python 3.14 lokal).
+- Suite penuh gabungan: **923 passed, 0 failed, 67,90 s** (run langsung; Python 3.14 lokal).
 - Browser smoke Chromium: login, **12 rute**, alur provider AI mock, kunci Tilik,
   payload HTML literal, dan E2E impor duplikat + buka kandidat terinvestigasi → review → ekspor **PASS**.
 - Batas klaim: skor AI/kemiripan tidak mengubah status kandidat menjadi
@@ -72,11 +72,13 @@ Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 - Migrasi fresh: `alembic upgrade head` ke `0006_tilik_official_ref_unique`,
   **37 tabel**, termasuk 11 tabel Rintis/Lacak/Pantau/Operasi.
 - Benchmark korelasi 100/1.000/10.000/100.000: lihat [PERFORMA](PERFORMA.md).
-- CI GitHub Actions: `1ebc536` hijau (run `46185604986`).
+- CI GitHub Actions: `effe767` hijau
+  ([run 46193145262](https://github.com/kenzradh/SiberTrace/actions/runs/46193145262):
+  test 3.11/3.13, browser, wheel).
 
 ## Residual yang masih terbuka
 
-1. Review independen P9 pada snapshot final.
+1. Backfill `Source rintis_public` untuk instalasi yang izin setting-nya sudah ada sebelum commit remediasi (Low); admin perlu mengirim ulang `/izin`.
 2. Integrasi sumber publik Rintis dan crawling nyata; semuanya terkunci.
 3. Provider AI nyata (9Router/DeepSeek/Ollama) dan billing nyata.
 4. Budget per provider belum menjadi penegak terpisah.
@@ -84,6 +86,12 @@ Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 6. Race multi-host/PostgreSQL, proxy/HTTPS deployment, heartbeat lintas host.
 7. Upgrade dependency drift dan release workflow saat tag.
 8. Recovery proses yang mati di tengah run Rintis berstatus `berjalan`.
+9. Egress provider memvalidasi DNS tetapi belum mem-pin IP pada koneksi httpx
+   (DNS-rebinding TOCTOU, Low, hanya mode nyata admin tepercaya).
+10. Klaim siklus Operasi dan `run_due` Pantau belum atomik lintas proses.
+11. Benchmark 100k diverifikasi manual; CI hanya smoke benchmark kecil.
+12. Oracle least-privilege F10 masih salinan `ROLE_PERMS`, bukan spesifikasi independen (Low).
+13. F6 mengikat seluruh ID blokir pada `IN (...)`; set blokir mendekati total dapat melewati batas parameter SQLite (Low).
 
 Tes hijau tidak menutup fitur yang sengaja terkunci. Jangan membaca dokumen ini
 sebagai izin untuk mengakses target nyata atau mengirim laporan.

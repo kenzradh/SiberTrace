@@ -49,8 +49,8 @@ Fixture pernah dipakai tuning; bukan held-out murni dan bukan estimasi akurasi d
 - Dedup rate 1.0; dedup internal dan konsistensi rerun lulus.
 - Durasi benchmark 0,82 detik, RAM peak 111,1 MB. Bukan P50/P95 pipeline,
   bukan benchmark AI eksternal.
-- Suite gabungan: 916 passed in 62.89s (2026-11-29, Python 3.14 lokal); CI hijau
-  `1ebc536`. Detail acceptance dan residual ada di `REMEDIATION.md`.
+- Suite gabungan: **923 passed in 67.90s** (2026-11-29, Python 3.14 lokal); CI hijau
+  `effe767`. Detail acceptance dan residual ada di `REMEDIATION.md`.
 
 ### Startup
 
@@ -106,8 +106,10 @@ karena bottleneck-nya berbeda.
 
 Catatan:
 
-- RSS 100k di sini lebih tinggi dari `bench_scale` karena seluruh kandidat dan
-  rekaman dimuat dalam satu proses benchmark; bukan RSS aplikasi produksi.
+- RSS 100k di sini lebih tinggi dari `bench_scale` karena proses benchmark juga
+  men-seed seluruh kandidat dan rekaman; angka itu bukan RSS analisis Lacak
+  sendirian. Analisis penuh memakai keyset batch 2.000 kandidat, tetapi seed dan
+  identity map SQLAlchemy tetap membuat peak proses tinggi.
 - Dedupe memakai query SQL terindeks untuk URL persis, ternormalisasi, dan kunci
   kompetisi. Sidik konten disimpan setelah Sisir, sehingga tidak ada pemindaian
   teks berulang pada setiap pemeriksaan.

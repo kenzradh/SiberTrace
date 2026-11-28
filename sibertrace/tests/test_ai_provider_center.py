@@ -337,6 +337,30 @@ def test_discovery_errors_are_mapped_without_raw_body(app_env, monkeypatch,
     assert response.json()["detail"] == message
 
 
+def test_provider_connection_maps_transport_error(app_env, monkeypatch):
+    from sibertrace import ai_providers
+
+    app, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama="Transport Error",
+                           slug="transport-error")
+
+    monkeypatch.setattr(ai_providers, "network_allowed",
+                        lambda *args, **kwargs: True)
+    monkeypatch.setattr(ai_providers, "egress_guard",
+                        lambda *args, **kwargs: "https://gateway.example/v1")
+
+    def timeout(*args, **kwargs):
+        raise TimeoutError("jaringan lambat")
+
+    monkeypatch.setattr(ai_providers, "_request_json", timeout)
+    response = client.post(f"/api/nalar/providers/{data['id']}/test",
+                           headers=ORIGIN)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "timeout"
+    assert "sk-secret" not in response.text
+
+
 def test_unreadable_key_degrades_without_crash(app_env, monkeypatch):
     from sibertrace import ai_providers
     from sibertrace.ai_secrets import SecretStoreError
@@ -429,7 +453,17 @@ def test_missing_discovered_models_are_marked_not_deleted(app_env):
 
     app, _, settings = app_env
     with app.state.session_factory() as db:
-        provider = db.query(AIProvider).filter_by(slug="discovery-mock").one()
+        provider = db.query(AIProvider).filter_by(slug="urutan-model").one_or_none()
+        if provider is None:
+            provider = AIProvider(slug="urutan-model", nama="Urutan Model",
+                                  tipe="offline", koneksi="offline",
+                                  auth_mode="none", enabled=False,
+                                  available=True)
+            db.add(provider)
+            db.flush()
+        upsert_models(db, provider, [CatalogModel("simulasi-ringan"),
+                                     CatalogModel("simulasi-vision")])
+        db.commit()
         upsert_models(db, provider, [CatalogModel("simulasi-ringan")])
         db.commit()
         gone = db.query(AIModel).filter_by(provider_id=provider.id,
