@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiberTrace — Telusuri Jejak, Lindungi Negeri</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#0c0d10;--panel:#16181d;--panel2:#1e2128;--text:#e8e8e8;--muted:#8a8f9a;--red:#e5484d;--red-d:#b91c1c;--border:#2a2d34;--ok:#3ec97e;--warn:#f5b545}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.5;min-height:100vh}
+header{display:flex;align-items:center;gap:1rem;padding:.75rem 1.25rem;border-bottom:1px solid var(--border);background:var(--panel);position:sticky;top:0;z-index:50}
+.logo{font-weight:800;font-size:1.25rem;letter-spacing:.04em;display:flex;align-items:center;gap:.5rem}
+.logo span{color:var(--red)}
+.tagline{color:var(--muted);font-size:.75rem;margin-left:auto}
+nav{display:flex;gap:.25rem;overflow-x:auto;padding:.5rem 1.25rem;border-bottom:1px solid var(--border);background:var(--panel);position:sticky;top:60px;z-index:40}
+nav a{color:var(--muted);text-decoration:none;font-size:.85rem;padding:.4rem .7rem;border-radius:.5rem;white-space:nowrap}
+nav a:hover,nav a.active{color:var(--text);background:var(--panel2)}
+main{max-width:1200px;margin:0 auto;padding:1rem}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:.75rem;padding:1rem;margin-bottom:1rem}
+h1{font-size:1.4rem;margin-bottom:.75rem}
+h2{font-size:1rem;margin-bottom:.5rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-size:.7rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:.75rem}
+.kpi{background:var(--panel2);border-radius:.6rem;padding:.75rem;text-align:center}
+.kpi .n{font-size:1.75rem;font-weight:800;color:var(--red)}
+.kpi .l{font-size:.75rem;color:var(--muted)}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.85rem}
+th,td{text-align:left;padding:.45rem .5rem;border-bottom:1px solid var(--border)}
+th{color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.05em}
+tr:hover td{background:var(--panel2)}
+.badge{display:inline-block;padding:.1rem .5rem;border-radius:999px;font-size:.72rem;font-weight:600}
+.badge.ok{background:#0d3a22;color:var(--ok)}
+.badge.warn{background:#3a2a10;color:var(--warn)}
+.badge.bad{background:#3a1213;color:var(--red)}
+.badge.idle{background:#26282e;color:var(--muted)}
+button{background:var(--red);color:#fff;border:0;padding:.45rem .8rem;border-radius:.5rem;cursor:pointer;font-weight:600}
+button:hover{background:var(--red-d)}
+button.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--border)}
+input,select,textarea{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:.5rem;padding:.45rem .6rem;width:100%}
+textarea{min-height:60px}
+label{display:block;font-size:.75rem;color:var(--muted);margin-bottom:.35rem}
+.row{display:flex;gap:.5rem;flex-wrap:wrap}
+.row>*{flex:1;min-width:0}
+.muted{color:var(--muted)}
+.err{color:var(--red)}
+.ok{color:var(--ok)}
+.tag{background:#2a1011;color:#ff8a8d;border:1px solid #4a1d1f;padding:.05rem .4rem;border-radius:.35rem;font-size:.7rem}
+.spin{opacity:.5}
+@media(max-width:720px){.tagline{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">SIBER<span>TRACE</span></div>
+  <div class="tagline">Telusuri Jejak, Lindungi Negeri</div>
+  <div id="auth-slot"></div>
+</header>
+<nav id="nav" class="hidden">
+  <a data-p="/" class="active">Kendali</a>
+  <a data-p="/jelajah">Jelajah</a>
+  <a data-p="/sidik">Sidik</a>
+  <a data-p="/bukti">Bukti</a>
+  <a data-p="/lapor">Lapor</a>
+  <a data-p="/rekam">Rekam</a>
+</nav>
+<main id="app"><div class="card">Memuat…</div></main>
+<script>
+const API = "/api";
+let currentUser = null;
+async function api(path, opts = {}) {
+  const r = await fetch(API + path, { credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...(opts.headers||{}) }, ...opts });
+  if (r.status === 401) { currentUser = null; render(); throw new Error("Sesi tidak valid"); }
+  return r;
+}
+const fmtDate = (iso) => iso ? new Date(iso).toLocaleString("id-ID") : "—";
+const fmtTidaikoreksi = (n) => n==null ? "—" : n;
+function statusBadge(s){
+  const cls = {disetujui_dilaporkan:'ok',sudah_dilaporkan:'ok',terindikasi_ilegal:'ok',
+    duplikat:'idle',ditolak:'bad',kandidat_baru:'idle',menunggu_pemeriksaan:'warn',
+    sedang_dianalisis:'warn',butuh_bukti_tambahan:'warn',menunggu_validasi_manusia:'warn',
+    tidak_cukup_bukti:'warn'}[s] || 'idle';
+  return `<span class="badge ${cls}">${s||'—'}</span>`;
+}
+function prioritasBadge(p){
+  const n = Number(p||0);
+  const cls = n>=0.75?'ok':n>=0.4?'warn':'idle';
+  return `<span class="badge ${cls}">${n.toFixed(2)}</span>`;
+}
+function render(){
+  const app = document.getElementById("app");
+  const nav = document.getElementById("nav");
+  const authSlot = document.getElementById("auth-slot");
+  if (!currentUser) {
+    nav.classList.add("hidden");
+    authSlot.innerHTML = "";
+    app.innerHTML = `<div class="card"><h1>Login</h1>
+      <label for="u">Nama pengguna</label><input id="u" autocomplete="username">
+      <label for="p">Kata sandi</label><input id="p" type="password" autocomplete="current-password">
+      <div class="row" style="margin-top:.75rem"><button id="login">Masuk</button></div>
+      <p class="muted" style="margin-top:.5rem">Akun & password awal ada di <code>sibertrace_data/credentials.txt</code>.</p>
+      <p id="err" class="err"></p></div>`;
+    document.getElementById("login").onclick = doLogin;
+    return;
+  }
+  nav.classList.remove("hidden");
+  authSlot.innerHTML = `<span class="tag">${currentUser}</span> <button class="ghost" id="lo">Keluar</button>`;
+  document.getElementById("lo").onclick = async () => { await api("/auth/logout", {method:"POST"}); location.reload(); };
+  const path = route();
+  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("active", a.dataset.p === path));
+  ({"/":pageKendali,"/jelajah":pageJelajah,"/sidik":pageSidik,"/bukti":pageBukti,"/lapor":pageLapor,"/rekam":pageRekam}[path] || pageKendali)(app);
+}
+function route(){ return (location.hash.replace(/^#/,"")||"/").split("?")[0]; }
+async function doLogin(){
+  const u = document.getElementById("u").value.trim();
+  const p = document.getElementById("p").value;
+  const err = document.getElementById("err");
+  if (!u||!p) { err.textContent="Isi nama pengguna dan kata sandi."; return; }
+  try {
+    const r = await fetch(API+"/auth/login",{method:"POST",credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({username:u,password:p})});
+    if (r.status === 200) { const d = await r.json(); currentUser = d.username; render(); }
+    else { const d = await r.json().catch(()=>({})); err.textContent = d.detail || "Login gagal"; }
+  } catch(e){ err.textContent = "Error jaringan: "+e.message; }
+}
+async function pageKendali(app){
+  app.innerHTML = '<div class="card"><h2>Memuat statistik…</h2></div>';
+  try {
+    const r = await api("/kendali/summary");
+    const d = await r.json();
+    const k = d.kandidat;
+    app.innerHTML = `<h1>Kendali</h1>
+      <div class="grid">
+        <div class="kpi"><div class="n">${k.total}</div><div class="l">Kandidat</div></div>
+        <div class="kpi"><div class="n">${k.terindikasi_ilegal}</div><div class="l">Terindikasi ilegal</div></div>
+        <div class="kpi"><div class="n">${k.duplikat}</div><div class="l">Duplikat</div></div>
+        <div class="kpi"><div class="n">${d.antrean.antrian||0}</div><div class="l">Antrian</div></div>
+        <div class="kpi"><div class="n">${d.laporan.jumlah}</div><div class="l">Laporan</div></div>
+        <div class="kpi"><div class="n">${d.sumber_daya.rss_mb}MB</div><div class="l">RAM</div></div>
+      </div>
+      <div class="card"><h2>Per status</h2><div class="table-wrap"><table><thead><tr><th>Status</th><th>Jml</th></tr></thead><tbody>
+        ${Object.entries(k.per_status).sort((a,b)=>b[1]-a[1]).map(([s,n])=>`<tr><td>${s}</td><td>${n}</td></tr>`).join("")}
+      </tbody></table></div></div>
+      <div class="card"><h2>Per kategori</h2><div class="table-wrap"><table><thead><tr><th>Kategori</th><th>Jml</th></tr></thead><tbody>
+        ${Object.entries(k.per_kategori).sort((a,b)=>b[1]-a[1]).map(([s,n])=>`<tr><td>${s}</td><td>${n}</td></tr>`).join("")}
+      </tbody></table></div></div>
+      <div class="card"><h2>Mode & keamanan</h2><p>Mode: <strong>${d.mode}</strong> · Kill switch jaringan: ${d.network_kill_switch?"<span class='err'>AKTIF</span>":"<span class='ok'>nonaktif</span>"} · CPU: ${d.sumber_daya.cpu_s}s</p>
+      <p class="muted">Jadwal kompetisi: ${d.jadwal ? d.jadwal.start_submit+" → "+d.jadwal.end_submit : "belum dikonfigurasi"}</p></div>
+      <div class="card"><h2>Aktivitas terakhir</h2><div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Modul</th><th>Aksi</th><th>Subjek</th></tr></thead><tbody>
+        ${d.aktivitas_terakhir.map(a=>`<tr><td>${fmtDate(a.ts)}</td><td>${a.modul}</td><td>${a.aksi}</td><td>${a.subjek}</td></tr>`).join("")}
+      </tbody></table></div></div>`;
+  } catch(e){ app.innerHTML = `<div class="card"><p class="err">Gagal memuat: ${e.message}</p></div>`; }
+}
+async function pageJelajah(app){
+  app.innerHTML = `<h1>Jelajah</h1>
+    <div class="card"><h2>Impor URL</h2>
+      <label>Sumber</label><select id="src"></select>
+      <label>URL (satu per baris)</label><textarea id="urls" placeholder="https://example.com"></textarea>
+      <div class="row" style="margin-top:.5rem"><button id="imp">Impor</button></div>
+      <div id="imp-result" class="muted" style="margin-top:.5rem"></div>
+    </div>
+    <div class="card"><h2>Kandidat</h2>
+      <div class="row"><input id="q" placeholder="Cari host/URL…"><button id="search" class="ghost">Cari</button></div>
+      <div class="table-wrap"><table><thead><tr><th>#</th><th>URL</th><th>Status</th><th>Kategori</th><th>Prioritas</th><th></th></tr></thead><tbody id="tbody"></tbody></table></div>
+    </div>`;
+  try {
+    const r = await api("/jelajah/sources");
+    const d = await r.json();
+    const src = document.getElementById("src");
+    src.innerHTML = d.sources.map(s=>`<option value="${s.id}">${s.slug} (${s.nama})</option>`).join("");
+    document.getElementById("imp").onclick = async () => {
+      const urls = document.getElementById("urls").value.split(/\n/).map(s=>s.trim()).filter(Boolean);
+      if (!urls.length) return;
+      const r2 = await api("/jelajah/import", {method:"POST", body:JSON.stringify({urls, source_id:parseInt(src.value)||null})});
+      const d2 = await r2.json();
+      document.getElementById("imp-result").textContent = `dibuat: ${d2.ringkasan.dibuat} · duplikat: ${d2.ringkasan.duplikat} · invalid: ${d2.ringkasan.invalid}`;
+      loadKandidat();
+    };
+    document.getElementById("search").onclick = loadKandidat;
+    await loadKandidat();
+  } catch(e){ app.innerHTML += `<div class="card"><p class="err">${e.message}</p></div>`; }
+  async function loadKandidat(){
+    const q = document.getElementById("q").value.trim();
+    const r3 = await api(`/jelajah/candidates?q=${encodeURIComponent(q)}&per_page=30`);
+    const d3 = await r3.json();
+    document.getElementById("tbody").innerHTML = d3.items.map(c=>`
+      <tr><td>${c.id}</td><td><a href="#/sidik" style="color:var(--text)">${c.url}</a></td>
+      <td>${statusBadge(c.status)}</td><td>${c.kategori||'—'}</td><td>${prioritasBadge(c.prioritas)}</td>
+      <td><button class="ghost" onclick="window.location.hash='#/jelajah'">detail</button></td></tr>`).join("");
+  }
+}
+async function pageSidik(app){
+  app.innerHTML = `<h1>Sidik</h1><div class="card"><h2>Antrean review</h2><div class="table-wrap"><table><thead><tr><th>#</th><th>URL</th><th>Status</th><th>Kategori</th><th>Prioritas</th><th>Klaim</th><th></th></tr></thead><tbody id="sq"></tbody></table></div></div>`;
+  const r = await api("/sidik/queue?per_page=50");
+  const d = await r.json();
+  document.getElementById("sq").innerHTML = d.items.map(c=>`
+    <tr><td>${c.id}</td><td>${c.url}</td><td>${statusBadge(c.status)}</td><td>${c.kategori||'—'}</td>
+    <td>${prioritasBadge(c.prioritas)}</td>
+    <td>${c.claimed_by ? `#${c.claimed_by} hingga ${fmtDate(c.claimed_until)}` : "—"}</td>
+    <td>${c.claimed_by ? "🔒" : `<button onclick="claimCid(${c.id})">Klaim</button>`}<button class="ghost" onclick="approveCid(${c.id})">Setujui</button></td></tr>`).join("") || "<tr><td colspan='7' class='muted'>Antrean kosong</td></tr>";
+}
+async function claimCid(id){ const r=await api(`/sidik/${id}/claim`,{method:"POST"}); if(r.ok) render(); else alert("Klaim gagal (mungkin diklaim lain)"); }
+async function approveCid(id){
+  const alasan = prompt("Alasan (wajib bila ditolak/duplikat):","") || "";
+  const ke = prompt("Setujui → 'menunggu_validasi_manusia' → 'disetujui_dilaporkan'. Pilih salah satu status:","menunggu_validasi_manusia");
+  if (!ke) return;
+  const r = await api(`/sidik/${id}/transisi`,{method:"POST",body:JSON.stringify({ke_status:ke, alasan:alasan})});
+  if (r.ok) render(); else alert((await r.json()).detail || "Transisi gagal");
+}
+async function pageBukti(app){
+  app.innerHTML = `<h1>Bukti</h1><div class="card"><h2>Daftar bukti</h2><div class="table-wrap"><table><thead><tr><th>#</th><th>Kandidat</th><th>Jenis</th><th>Judul</th><th>SHA-256</th></tr></thead><tbody id="bt"></tbody></table></div></div>`;
+  const r = await api("/bukti");
+  const d = await r.json();
+  document.getElementById("bt").innerHTML = d.items.map(e=>`
+    <tr><td>${e.id}</td><td>${e.candidate_id}</td><td>${e.jenis}</td><td>${e.judul}</td><td><code>${e.hash_sha256.slice(0,20)}…</code></td></tr>`).join("");
+}
+async function pageLapor(app){
+  app.innerHTML = `<h1>Lapor</h1>
+    <div class="card"><h2>Buat draf laporan</h2>
+      <label>Judul</label><input id="judul" placeholder="Draf laporan 24 jam">
+      <label>ID kandidat (pisah koma)</label><input id="ids" placeholder="1,2,3">
+      <button id="mk">Buat draf</button><div id="rep-out" class="muted" style="margin-top:.5rem"></div></div>
+    <div class="card"><h2>Laporan</h2><div class="table-wrap"><table><thead><tr><th>#</th><th>Judul</th><th>Status</th><th>Resmi</th><th>Item</th><th></th></tr></thead><tbody id="rt"></tbody></table></div></div>`;
+  document.getElementById("mk").onclick = async () => {
+    const ids = document.getElementById("ids").value.split(/[,،]/).map(x=>parseInt(x.trim())).filter(x=>!isNaN(x));
+    if (!ids.length) return;
+    const r = await api("/lapor/reports",{method:"POST",body:JSON.stringify({judul:document.getElementById("judul").value, candidate_ids:ids})});
+    if (r.ok) { document.getElementById("rep-out").textContent="Draf dibuat."; loadLaporan(); }
+    else document.getElementById("rep-out").textContent = (await r.json()).detail || "Gagal";
+  };
+  await loadLaporan();
+  async function loadLaporan(){
+    const r = await api("/lapor/reports");
+    const d = await r.json();
+    document.getElementById("rt").innerHTML = d.items.map(r=>`
+      <tr><td>${r.id}</td><td>${r.judul}</td><td>${r.status}</td><td>${r.status_resmi||'—'}</td><td>${r.jumlah_item}</td>
+      <td><a href="/api/lapor/reports/${r.id}/export?format=txt" target="_blank">ekspor txt</a> · <a href="/api/lapor/reports/${r.id}/export?format=json" target="_blank">json</a></td></tr>`).join("");
+  }
+}
+async function pageRekam(app){
+  app.innerHTML = `<h1>Rekam</h1><div class="card"><h2>Audit terakhir</h2><div class="table-wrap"><table><thead><tr><th>#</th><th>Waktu</th><th>Modul</th><th>Aksi</th><th>Subjek</th></tr></thead><tbody id="at"></tbody></table></div></div>`;
+  const r = await api("/rekam/audit?per_page=30");
+  const d = await r.json();
+  document.getElementById("at").innerHTML = d.items.map(a=>`<tr><td>${a.id}</td><td>${fmtDate(a.ts)}</td><td>${a.modul}</td><td>${a.aksi}</td><td>${a.subjek}</td></tr>`).join("");
+}
+document.addEventListener("DOMContentLoaded", async () => {
+  try { await api("/auth/me"); const d = await (await api("/auth/me")).json(); currentUser = d.username; }
+  catch(e){ currentUser = null; }
+  render();
+  window.addEventListener("hashchange", render);
+  setInterval(() => { const p = route(); if (p === "/" ) pageKendali(document.getElementById("app")); }, 30000);
+});
+</script>
+</body>
+</html>

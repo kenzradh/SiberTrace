@@ -1,0 +1,87 @@
+# SiberTrace
+
+**Telusuri Jejak, Lindungi Negeri.** Mesin investigasi siber untuk
+pemberantasan website ilegal di Indonesia (kompetisi IMPHNEN).
+
+Bidang: membantu tim menemukan, memprioritaskan, memvalidasi, dan melaporkan
+website ilegal **unik, valid, ber-bukti kuat** dalam 24 jam kompetisi.
+
+## Identitas
+
+- 13 modul berbahasa Indonesia: Kendali, Jelajah, Saring, Sisir, Jejak, Nalar,
+  Mata, Jaring, Sidik, Bukti, Lapor, Tameng, Rekam.
+- Bahasa UI: Indonesia. ID: `sibertrace`.
+
+## Stack
+
+- Backend: FastAPI + SQLAlchemy 2 + SQLite (Alembic), Pydantic v2.
+- Frontend: static SPA (vanilla JS), served oleh FastAPI.
+- AI: adapter interface; deterministik dahulu, AI opsional.
+- Mode default: `simulasi` (zero jaringan; fixture lokal).
+
+## Instalasi
+
+```bash
+pip install -r requirements.txt   # lihat requirements.txt di paket
+# atau: pip install -e .
+python -m uvicorn sibertrace.app:app --reload
+```
+
+Seeder membuat akun awal, sumber, provider, pengaturan, dan dataset simulasi
+(mode `simulasi`). Kredensial awal: `sibertrace_data/credentials.txt`
+(mode 0600) — rotasi setelah produksi.
+
+## Perintah utama
+
+```bash
+python -m pytest -q          # 26 tes (unit + API + pipeline)
+python -m sibertrace.bench   # benchmark dataset sintetis
+python -m sibertrace.bench --keep  # simpan hasil ke sibertrace_data/bench/
+```
+
+## Sumber data & mode
+
+- `simulasi`: pipeline hanya membaca fixture lokal (`sibertrace/data/fixtures/sites.json`).
+- `investigasi`: Sisir memakai fetch guard SSRF (whitelist IP publik, redirect
+  revalidasi, batas ukuran). Pengguna mengaktifkan melalui `/api/settings`.
+- `kompetisi`: terkunci sampai jadwal resmi diverifikasi; tidak ada akses
+  jaringan dan tidak ada submit otomatis.
+
+## Sumber data eksternal
+
+Hanya aktif setelah ketentuan diverifikasi (cari → impor → verifikasi).
+Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
+
+## Modul 13 — status implementasi
+
+| Modul | Implementasi | Tes |
+|---|---|---|
+| Kendali | ringkasan DB + antrean + aktivitas | test_api |
+| Jelajah | impor + manual + file + fixture + kuota | test_pipeline |
+| Saring | dedupe kunci kompetisi + pencegahan berulang | test_urls |
+| Sisir | fixture/fetch guard + ekstrak HTML | test_pipeline |
+| Jejak | fakta domain fixture (registrasi/TLS) | test_pipeline |
+| Nalar | klasifikasi hibrida (aturan+teks+konteks+bukti+AI) | test_benchmark |
+| Mata | (deferred) OCR Tesseract — ditandai di roadmap | — |
+| Jaring | (deferred) relasi domain (cytoscape) | — |
+| Sidik | state machine + klaim antrean + review | test_sidik |
+| Bukti | snapshot SHA-256 + verifikasi | test_pipeline |
+| Lapor | draf + ekspor TXT/CSV/JSON + status eksplisit | test_api |
+| Tameng | sesi, RBAC, rate limit, header, kill switch | test_api |
+| Rekam | audit append-only (trigger DB) | test_api |
+
+## Keamanan
+
+- Sesi: cookie HttpOnly+SameSite=Lax, token acak 32B, TTL 12 jam.
+- Password: PBKDF2-HMAC-SHA256 (210k iterasi).
+- SSRF: blok loopback/private/link-local/reserved/CGNAT; revalidasi
+  redirect; batas 512 KB; timeout 10s.
+- Rate limit: fixed window 120/menit per IP.
+- Audit: trigger SQLite menolak UPDATE/DELETE pada `audit_logs`.
+- Secrets: tidak ada kredensial di kode; `.env` ditambahkan ke `.gitignore`.
+
+## Status verifikasi
+
+Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata (lihat audit).
+Belum diverifikasi: Netra Runtime (epsql/skema), Ollama (riwayat lokal),
+DeepSeek (API key), OCR Tesseract. Lihat `docs/ARSITEKTUR-AI.md`.

@@ -1,0 +1,380 @@
+"""Model ORM SiberTrace (SQLite; PostgreSQL siap lewat SQLAlchemy)."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import (Boolean, CheckConstraint, DateTime, Float, ForeignKey,
+                        Integer, String, Text, UniqueConstraint, create_engine,
+                        event)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def new_token() -> str:
+    return secrets.token_hex(32)
+
+
+# --- Konstanta domain -------------------------------------------------------
+
+CANDIDATE_STATUSES = [
+    "kandidat_baru", "menunggu_pemeriksaan", "sedang_dianalisis",
+    "butuh_bukti_tambahan", "terindikasi_ilegal", "menunggu_validasi_manusia",
+    "disetujui_dilaporkan", "tidak_cukup_bukti", "duplikat", "ditolak",
+    "sudah_dilaporkan",
+]
+
+# Transisi yang diizinkan (manusia + mesin). Mesin hanya memakai:
+# kandidat_baru -> menunggu_pemeriksaan (setelah pipeline) dan impor->duplikat.
+ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    "kandidat_baru": {"menunggu_pemeriksaan", "duplikat", "ditolak"},
+    "menunggu_pemeriksaan": {"sedang_dianalisis", "butuh_bukti_tambahan", "duplikat", "ditolak", "kandidat_baru"},
+    "sedang_dianalisis": {"butuh_bukti_tambahan", "terindikasi_ilegal", "menunggu_validasi_manusia", "tidak_cukup_bukti", "ditolak"},
+    "butuh_bukti_tambahan": {"sedang_dianalisis", "menunggu_pemeriksaan", "ditolak", "duplikat"},
+    "terindikasi_ilegal": {"menunggu_validasi_manusia", "sedang_dianalisis", "ditolak"},
+    "menunggu_validasi_manusia": {"disetujui_dilaporkan", "tidak_cukup_bukti", "sedang_dianalisis", "ditolak"},
+    "disetujui_dilaporkan": {"sudah_dilaporkan", "menunggu_validasi_manusia"},
+    "tidak_cukup_bukti": {"sedang_dianalisis", "menunggu_pemeriksaan", "ditolak", "duplikat"},
+    "duplikat": {"kandidat_baru"},
+    "ditolak": {"kandidat_baru"},
+    "sudah_dilaporkan": set(),
+}
+
+ILLEGAL_CATEGORIES = {"judol", "pinjol_ilegal", "penipuan", "phishing"}
+ALL_CATEGORIES = ILLEGAL_CATEGORIES | {"netral", "konteks_non_komersial"}
+
+STAGES = ["sisir", "jejak", "nalar", "bukti"]
+NON_BLOCKING_STAGES = {"jejak", "bukti"}  # gagal tidak menghentikan pipeline
+JOB_STATUSES = ["antrian", "berjalan", "selesai", "gagal", "dibatalkan", "diatur_ulang"]
+
+REPORT_STATUSES = ["draft", "siap_kirim", "dikirim_manual", "tutup"]
+OFFICIAL_STATUSES = ["belum_dikirim", "menunggu_penilaian", "valid", "ditolak", "duplikat"]
+
+ROLE_PERMS = {
+    "admin": {"*"},
+    "analyst": {"kendali:read", "jelajah:read", "jelajah:write", "pipeline:run",
+                "bukti:read", "lapor:read", "rekam:read", "settings:read"},
+    "reviewer": {"kendali:read", "jelajah:read", "sidik:review", "bukti:write",
+                 "bukti:read", "lapor:read", "rekam:read"},
+    "operator": {"kendali:read", "jelajah:read", "sidik:read", "bukti:read",
+                 "lapor:manage", "rekam:read"},
+}
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    role: Mapped[str] = mapped_column(String(16), default="analyst")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    def __init__(self, username: str, password: str, role: str = "analyst"):
+        super().__init__()
+        self.username = username
+        self.role = role
+        salt = secrets.token_bytes(16)
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 210_000)
+        self.password_hash = f"pbkdf2$210000${salt.hex()}${dk.hex()}"
+
+    def check_password(self, password: str) -> bool:
+        try:
+            _alg, iters, salt, hx = self.password_hash.split("$")
+            dk = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iters))
+        except (ValueError, AttributeError):
+            return False
+        return hmac.compare_digest(dk.hex(), hx)
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # token
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Source(Base):
+    __tablename__ = "sources"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    nama: Mapped[str] = mapped_column(String(128))
+    jenis: Mapped[str] = mapped_column(String(24), default="manual")
+    ketentuan: Mapped[str] = mapped_column(Text, default="")
+    tanggal_periksa_ketentuan: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    kuota_harian: Mapped[int] = mapped_column(Integer, default=200)
+    used_today: Mapped[int] = mapped_column(Integer, default=0)
+    tanggal_reset: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    def can_use(self, n: int = 1) -> bool:
+        if self.tanggal_reset < utcnow():
+            self.used_today = 0
+            self.tanggal_reset = utcnow()
+        if not self.enabled:
+            return False
+        return self.used_today + n <= self.kuota_harian
+
+    def consume(self, n: int = 1):
+        if self.tanggal_reset < utcnow():
+            self.used_today = 0
+            self.tanggal_reset = utcnow()
+        self.used_today += n
+
+
+class Domain(Base):
+    __tablename__ = "domains"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    status: Mapped[str] = mapped_column(String(24), default="tidak_teriksa")
+    catatan: Mapped[str] = mapped_column(Text, default="")
+
+
+class Candidate(Base):
+    __tablename__ = "candidates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url_asli: Mapped[str] = mapped_column(String(512))
+    url_normatif: Mapped[str] = mapped_column(String(512), index=True)
+    host: Mapped[str] = mapped_column(String(255), index=True)
+    path: Mapped[str] = mapped_column(String(512), default="")
+    dedupe_key: Mapped[str] = mapped_column(String(768), unique=True, index=True)
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("sources.id"), nullable=True)
+    kategori_andaian: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    simulasi: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(32), default="kandidat_baru", index=True)
+    prioritas: Mapped[float] = mapped_column(Float, default=0.0, index=True)
+    flag_kemiripan: Mapped[bool] = mapped_column(Boolean, default=False)
+    title_hash: Mapped[str] = mapped_column(String(16), default="", index=True)
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    claimed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    claimed_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    scans: Mapped[list["ScanResult"]] = relationship(back_populates="candidate")
+    risk_scores: Mapped[list["RiskScore"]] = relationship(back_populates="candidate")
+    evidence: Mapped[list["Evidence"]] = relationship(back_populates="candidate")
+    reviews: Mapped[list["Review"]] = relationship(back_populates="candidate")
+
+
+class Investigation(Base):
+    __tablename__ = "investigations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), unique=True, index=True)
+    pipeline_version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(24), default="belum_dimulai")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    catatan: Mapped[str] = mapped_column(Text, default="")
+
+    candidate: Mapped[Candidate] = relationship()
+    jobs: Mapped[list["Job"]] = relationship(back_populates="investigation")
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investigation_id: Mapped[int] = mapped_column(ForeignKey("investigations.id"), index=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    stage: Mapped[str] = mapped_column(String(16))
+    pipeline_version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(24), default="antrian", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    mulai: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    selesai: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("investigation_id", "stage", "pipeline_version", name="uq_job_stage"),
+        CheckConstraint("stage IN ('sisir','jejak','nalar','bukti')", name="ck_job_stage"),
+    )
+
+    investigation: Mapped[Investigation] = relationship(back_populates="jobs")
+    candidate: Mapped[Candidate] = relationship()
+
+
+class ScanResult(Base):
+    __tablename__ = "scan_results"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    stage: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(24), default="sukses")  # sukses|gagal|tidak_tersedia
+    data: Mapped[str] = mapped_column(Text, default="{}")  # JSON
+    mulai: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    selesai: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    candidate: Mapped[Candidate] = relationship(back_populates="scans")
+
+
+class DomainFact(Base):
+    __tablename__ = "domain_facts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    domain_id: Mapped[int] = mapped_column(ForeignKey("domains.id"), index=True)
+    fact_type: Mapped[str] = mapped_column(String(32))  # registrasi, dns, tls, http
+    value: Mapped[str] = mapped_column(Text, default="")
+    sumber: Mapped[str] = mapped_column(String(128), default="")
+    terverifikasi: Mapped[bool] = mapped_column(Boolean, default=False)
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AIAnalysis(Base):
+    __tablename__ = "ai_analyses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(64), default="")
+    prompt_version: Mapped[str] = mapped_column(String(16), default="v1")
+    input_hash: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(16), default="sukses")  # sukses|error|diabaikan
+    kategori: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    keyakinan: Mapped[float | None] = mapped_column(Float, nullable=True)
+    alasan: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[str] = mapped_column(Text, default="[]")
+    token_in: Mapped[int] = mapped_column(Integer, default=0)
+    token_out: Mapped[int] = mapped_column(Integer, default=0)
+    durasi_ms: Mapped[int] = mapped_column(Integer, default=0)
+    injection_suspect: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class RiskScore(Base):
+    __tablename__ = "risk_scores"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    pipeline_version: Mapped[int] = mapped_column(Integer, default=1)
+    kategori: Mapped[str] = mapped_column(String(32), default="netral")
+    total: Mapped[int] = mapped_column(Integer, default=0)  # 0-100 skor indikasi risiko
+    komponen: Mapped[str] = mapped_column(Text, default="{}")  # JSON per komponen
+    alasan: Mapped[str] = mapped_column(Text, default="[]")  # JSON daftar alasan
+    evidence_ref: Mapped[str] = mapped_column(Text, default="[]")  # JSON potongan teks
+    ai_aktif: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    candidate: Mapped[Candidate] = relationship(back_populates="risk_scores")
+
+
+class Evidence(Base):
+    __tablename__ = "evidence"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    jenis: Mapped[str] = mapped_column(String(24))  # teks, snapshot_html, meta, ocr, domain_facts
+    judul: Mapped[str] = mapped_column(String(256), default="")
+    konten_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    konten_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    hash_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    sumber: Mapped[str] = mapped_column(String(512), default="")  # URL asal
+    metode: Mapped[str] = mapped_column(String(32), default="")  # fixture|fetch|ocr|manual
+    dikumpulkan_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    retensi_hari: Mapped[int] = mapped_column(Integer, default=365)
+    pii_dimasking: Mapped[bool] = mapped_column(Boolean, default=False)
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    lengkap: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    candidate: Mapped[Candidate] = relationship(back_populates="evidence")
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    dari_status: Mapped[str] = mapped_column(String(32))
+    ke_status: Mapped[str] = mapped_column(String(32))
+    alasan: Mapped[str] = mapped_column(Text, default="")
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+    candidate: Mapped[Candidate] = relationship(back_populates="reviews")
+
+
+class Report(Base):
+    __tablename__ = "reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    judul: Mapped[str] = mapped_column(String(256))
+    dibuat_oleh: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(24), default="draft")
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    status_resmi: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    alasan_resmi: Mapped[str | None] = mapped_column(Text, nullable=True)
+    hasil_verifikasi_diimpor_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    dibuat_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    dikirim_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    items: Mapped[list["ReportItem"]] = relationship(back_populates="report")
+
+
+class ReportItem(Base):
+    __tablename__ = "report_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("reports.id"), index=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    urutan: Mapped[int] = mapped_column(Integer, default=1)
+    url: Mapped[str] = mapped_column(String(512))
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    dikirim_manual_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (UniqueConstraint("report_id", "candidate_id", name="uq_report_item"),)
+
+    report: Mapped[Report] = relationship(back_populates="items")
+
+
+class AIProvider(Base):
+    __tablename__ = "ai_providers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(32), unique=True)
+    nama: Mapped[str] = mapped_column(String(64))
+    tipe: Mapped[str] = mapped_column(String(16), default="api")  # lokal|api|offline
+    endpoint: Mapped[str] = mapped_column(String(256), default="")
+    model: Mapped[str] = mapped_column(String(64), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    available: Mapped[bool] = mapped_column(Boolean, default=True)
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    modul: Mapped[str] = mapped_column(String(32), index=True)
+    aksi: Mapped[str] = mapped_column(String(64), index=True)
+    subjek: Mapped[str] = mapped_column(String(256), default="")
+    detail: Mapped[str] = mapped_column(Text, default="{}")
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class SecurityEvent(Base):
+    __tablename__ = "security_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    jenis: Mapped[str] = mapped_column(String(32), index=True)  # login_gagal, rate_limit, ssrf_block, ...
+    detail: Mapped[str] = mapped_column(Text, default="{}")
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+def make_engine_for(db_path: str):
+    from .db import make_engine
+    return make_engine(db_path)
