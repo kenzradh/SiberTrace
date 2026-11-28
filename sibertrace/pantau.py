@@ -357,7 +357,10 @@ def run_due(db: Session, settings, user_id: int | None = None,
             hasil.append(run_check(db, settings, watch, user_id=user_id))
         except Exception as exc:  # noqa: BLE001 - satu watch gagal tidak menghentikan sisanya
             db.rollback()
-            _fail_watch(db, watch_id, exc, user_id, now)
+            try:
+                _fail_watch(db, watch_id, exc, user_id, now)
+            except Exception:  # noqa: BLE001 - kompensasi gagal tidak boleh menghentikan batch
+                db.rollback()
             gagal += 1
     return {"diperiksa": len(hasil), "gagal": gagal, "hasil": hasil}
 

@@ -62,7 +62,7 @@ dinaikkan hanya karena kode atau tes ada.
 
 Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 
-- Suite penuh gabungan: **914 passed, 0 failed, 61,18 s** (run langsung; Python 3.14 lokal).
+- Suite penuh gabungan: **916 passed, 0 failed, 62,89 s** (run langsung; Python 3.14 lokal).
 - Browser smoke Chromium: login, **12 rute**, alur provider AI mock, kunci Tilik,
   payload HTML literal, dan E2E impor duplikat + buka kandidat terinvestigasi → review → ekspor **PASS**.
 - Batas klaim: skor AI/kemiripan tidak mengubah status kandidat menjadi

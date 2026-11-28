@@ -1,11 +1,12 @@
 # Progres — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite
-gabungan **914 passed in 61.18s** (Python 3.14 lokal), bukan penjumlahan tes
+gabungan **916 passed in 62.89s** (Python 3.14 lokal), bukan penjumlahan tes
 paralel. CI hijau `1ebc536` (run `46185604986`). Browser E2E Chromium offline
 impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
 ke `0006_tilik_official_ref_unique` terverifikasi 37 tabel. Review independen
-snapshot Rintis/Lacak/Pantau/Operasi belum dijalankan. Detail status dan
+snapshot Rintis/Lacak/Pantau/Operasi sudah dijalankan; temuan penting
+diperbaiki dengan regresi, verifikasi ulang reviewer menyusul. Detail status dan
 residual ada di [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
 
 ## Posisi saat ini

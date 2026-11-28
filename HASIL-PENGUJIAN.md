@@ -1,7 +1,7 @@
 # Hasil Pengujian — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. Suite gabungan Phase 1 + snapshot Rintis/Lacak/Pantau/Operasi:
-**914 passed in 61.18s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
+**916 passed in 62.89s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
 Review independen snapshot Rintis/Lacak/Pantau/Operasi sudah dijalankan; temuan penting
 diperbaiki dengan regresi, verifikasi ulang reviewer menyusul. Semua angka berasal dari
 eksekusi nyata; gate rilis penuh belum selesai.
@@ -82,8 +82,10 @@ eksekusi nyata; gate rilis penuh belum selesai.
   turun di bawah ambang ditandai `tidak_terkait`, bukti dihapus, review manusia
   direset dengan audit; sidik konten rusak tidak lagi membuat pemeriksaan 500.
 - Regresi baru: kegagalan setelah pipeline tidak meninggalkan item separuh,
-  pause→resume mempertahankan kandidat, watch gagal dicoba ulang, relasi usang
-  dibersihkan, sidik rusak aman. Suite **914 passed in 61.18s**.
+  kegagalan setelah append tidak menyimpan ID kandidat hantu, pause→resume
+  mempertahankan kandidat, watch gagal dicoba ulang tanpa menghentikan batch
+  meski kompensasi gagal, relasi usang dibersihkan, sidik rusak aman. Suite
+  **916 passed in 62.89s**.
 - Verifikasi ulang: migrasi fresh dan upgrade `0005`→`0006` (37 tabel), wheel
   92 entri dengan aset runtime, arsip 116 source/dokumen + manifest/testzip.
 - Residual: klaim Rintis/Pantau masih diuji sekuensial, bukan thread/proses

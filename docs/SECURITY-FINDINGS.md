@@ -1,6 +1,6 @@
 # Temuan Keamanan — SiberTrace v0.2
 
-Tanggal **2026-11-29**. Audit belum ditutup. Suite gabungan **914 passed in 61.18s** (Python 3.14 lokal); CI hijau `1ebc536` (run `46185604986`). E2E browser offline impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS. Review independen snapshot Rintis/Lacak/Pantau/Operasi dijalankan; temuan penting diperbaiki dengan regresi. Residual rilis tetap tercatat.
+Tanggal **2026-11-29**. Audit belum ditutup. Suite gabungan **916 passed in 62.89s** (Python 3.14 lokal); CI hijau `1ebc536` (run `46185604986`). E2E browser offline impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS. Review independen snapshot Rintis/Lacak/Pantau/Operasi dijalankan; temuan penting diperbaiki dengan regresi. Residual rilis tetap tercatat.
 
 “Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
 
@@ -29,6 +29,6 @@ Guard simulasi, kutipan palsu, lifecycle, CSRF dan reviewer fencing kini dilapor
 
 ## Pending
 
-Breaker lintas host/NFS, heartbeat lintas host, dan continuity billing provider AI belum selesai. Deployment proxy/HTTPS, upgrade dependency drift, review independen snapshot gabungan, dan verifikasi release workflow belum; CI GitHub Actions hijau `1ebc536` dan suite gabungan 909 lulus. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; Mata/Jaring berjalan offline, OCR dan korelasi eksternal tetap terkunci.
+Breaker lintas host/NFS, heartbeat lintas host, dan continuity billing provider AI belum selesai. Deployment proxy/HTTPS, upgrade dependency drift, verifikasi ulang reviewer atas perbaikan, dan verifikasi release workflow belum; CI GitHub Actions hijau `1ebc536` dan suite gabungan 914 lulus. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; Mata/Jaring berjalan offline, OCR dan korelasi eksternal tetap terkunci.
 
 [Remediasi](REMEDIATION.md) memisahkan fix tersedia dan acceptance tersisa. [Backup/restore](BACKUP-RESTORE.md) tetap prosedur pemulihan proyek.

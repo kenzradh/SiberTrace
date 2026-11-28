@@ -97,7 +97,7 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
 ## Status verifikasi
 
 Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata. Snapshot
-2026-11-29: suite gabungan **914 passed in 61.18s** (Python 3.14 lokal), browser
+2026-11-29: suite gabungan **916 passed in 62.89s** (Python 3.14 lokal), browser
 E2E impor duplikat → review → ekspor PASS di namespace offline, smoke 12 rute, wheel build,
 dan migrasi fresh ke `0006_tilik_official_ref_unique` (37 tabel) lulus. CI
 GitHub Actions terverifikasi hijau `1ebc536` (test 3.11/3.13, browser, wheel);

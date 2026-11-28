@@ -1,6 +1,6 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-29**. **Phase 1 stabil; rilis penuh belum.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **914 passed in 61.18s** pada Python 3.14 lokal (tree gabungan Phase 1 + Rintis/Lacak/Pantau/Operasi); CI final hijau `1ebc536` (run `46185604986`). Bukan penutupan seluruh scope; review independen snapshot gabungan sudah dijalankan dan temuan pentingnya diperbaiki; verifikasi ulang reviewer menyusul.
+Tanggal **2026-11-29**. **Phase 1 stabil; rilis penuh belum.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **916 passed in 62.89s** pada Python 3.14 lokal (tree gabungan Phase 1 + Rintis/Lacak/Pantau/Operasi); CI final hijau `1ebc536` (run `46185604986`). Bukan penutupan seluruh scope; review independen snapshot gabungan sudah dijalankan dan temuan pentingnya diperbaiki; verifikasi ulang reviewer menyusul.
 
 Pembaruan Phase 1: dependency lock universal berhash + install bersih; hard deadline
 fetch jaringan (child dibunuh pada `max_total_seconds + 1 dtk`); backup/restore

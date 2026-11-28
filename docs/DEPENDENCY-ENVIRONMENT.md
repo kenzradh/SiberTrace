@@ -19,7 +19,7 @@ python3 -m venv .venv
 
 Hasil 2026-11-29: install lock + editable tanpa dependency resolution ulang
 berhasil, suite **659 passed in 45.39s** pada commit lock (`4b0e962`).
-Suite aktual snapshot gabungan Phase 2: **914 passed in 61.18s** (Python 3.14
+Suite aktual snapshot gabungan Phase 2: **916 passed in 62.89s** (Python 3.14
 lokal). Versi terpilih pada Python 3.14: fastapi 0.165.0,
 starlette 1.10.0, sqlalchemy 2.1.9, pydantic 2.14.4, cryptography 50.0.2,
 pytest 9.2.0. Lock universal menyertakan marker Python/platform; CI 3.11/3.13

@@ -332,6 +332,7 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
             db.commit()
             return {"run_id": run.id, "status": run.status, "cursor": run.cursor}
         seed = window[index - offset]
+        diterima_sebelum = list(accepted_ids)
         try:
             host = _clean_host(seed.host)
             run.cursor = index + 1
@@ -375,6 +376,9 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
             db.commit()
         except Exception as exc:  # noqa: BLE001 - satu item gagal tidak boleh mengunci run
             db.rollback()
+            # Kandidat item ini ikut rollback; ID yang sudah terlanjur masuk
+            # daftar tidak boleh tertinggal dan menunjuk baris lain saat resume.
+            accepted_ids = diterima_sebelum
             run = db.get(RintisRun, run.id)
             run.status = "gagal"
             run.error = f"{type(exc).__name__}: {exc}"[:2000]

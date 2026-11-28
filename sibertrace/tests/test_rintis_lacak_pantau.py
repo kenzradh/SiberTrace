@@ -472,3 +472,61 @@ def test_lacak_relasi_hilang_menjadi_usang(env):
         assert db.scalars(select(AuditLog).where(
             AuditLog.modul == "lacak",
             AuditLog.aksi == "relasi_usang")).all()
+
+def test_rintis_gagal_setelah_terima_tidak_menyimpan_id_hantu(env, monkeypatch):
+    settings, app, _ = env
+    asli = rintis._record_check
+    gagal = {"sudah": False}
+
+    def _record_lalu_gagal(db, run, host, status, reason, seed, domain):
+        if (host == "rintis-domain-baru-simulasi.id" and status == "diterima"
+                and not gagal["sudah"]):
+            gagal["sudah"] = True
+            raise RuntimeError("gagal setelah append kandidat")
+        return asli(db, run, host, status, reason, seed, domain)
+
+    monkeypatch.setattr(rintis, "_record_check", _record_lalu_gagal)
+    with app.state.session_factory() as db:
+        hasil = rintis.start_run(db, settings, params={"max": 3}, queue=False)
+        assert hasil["status"] == "gagal" and hasil["cursor"] == 1
+        run_id = hasil["run_id"]
+        run = db.get(RintisRun, run_id)
+        assert len(json.loads(run.candidate_ids)) == 1
+        # ID kandidat yang barusan di-rollback bisa dipakai baris lain; daftar
+        # run tidak boleh ikut menunjuk baris baru itu.
+        hantu, _ = _add_candidate(db, "pemburu-id-hantu.id")
+        assert hantu.id not in json.loads(run.candidate_ids)
+
+    monkeypatch.setattr(rintis, "_record_check", asli)
+    with app.state.session_factory() as db:
+        lanjut = rintis.start_run(db, settings, resume_run_id=run_id, queue=False)
+        assert lanjut["status"] == "selesai" and lanjut["diterima"] == 3
+        assert hantu.id not in lanjut["candidate_ids"]
+        hosts = {c.host for c in db.scalars(select(Candidate).where(
+            Candidate.id.in_(lanjut["candidate_ids"]))).all()}
+        assert hosts == {"gamblax.co.id", "rintis-domain-baru-simulasi.id",
+                         "rintis-slot-baru-simulasi.co.id"}
+
+def test_pantau_kompensasi_gagal_tidak_menghentikan_batch(env, monkeypatch):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        cand_a, _ = _add_candidate(db, "pantau-kompensasi-a.id")
+        cand_b, _ = _add_candidate(db, "pantau-kompensasi-b.id")
+        watch_a = pantau.create_watch(db, {"candidate_id": cand_a.id,
+                                           "interval_hours": 2}, settings)
+        pantau.create_watch(db, {"candidate_id": cand_b.id,
+                                 "interval_hours": 2}, settings)
+
+        def _gagal(db_, settings_, watch, user_id=None):
+            if watch.id == watch_a.id:
+                raise RuntimeError("pemeriksaan sintetis gagal")
+            return {"watch_id": watch.id, "status": "selesai", "mode": "simulasi",
+                    "result": {}, "next_check_at": utcnow().isoformat()}
+
+        def _kompensasi_gagal(*_args, **_kwargs):
+            raise RuntimeError("kompensasi sintetis gagal")
+
+        monkeypatch.setattr(pantau, "run_check", _gagal)
+        monkeypatch.setattr(pantau, "_fail_watch", _kompensasi_gagal)
+        hasil = pantau.run_due(db, settings)
+        assert hasil["diperiksa"] == 1 and hasil["gagal"] == 1

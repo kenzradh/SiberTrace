@@ -1,6 +1,6 @@
 # Audit Implementasi SiberTrace — v0.2
 
-Pembaruan **2026-11-29**. **Phase 1 stabil; audit dan rilis penuh belum selesai.** Suite gabungan terbaru: **914 passed in 61.18s** (run aktual Python 3.14, bukan penjumlahan), termasuk empat regresi audit Phase 2. CI hijau `1ebc536` (run `46185604986`): test 3.11/3.13, browser, wheel. E2E browser impor duplikat → review → ekspor PASS dalam namespace jaringan offline. Review independen snapshot Rintis/Lacak/Pantau/Operasi sudah dijalankan; temuan penting (atomisitas item Rintis, pause, kegagalan Pantau, relasi Lacak usang) diperbaiki dan diuji. Residual rilis tetap tercatat.
+Pembaruan **2026-11-29**. **Phase 1 stabil; audit dan rilis penuh belum selesai.** Suite gabungan terbaru: **916 passed in 62.89s** (run aktual Python 3.14, bukan penjumlahan), termasuk empat regresi audit Phase 2. CI hijau `1ebc536` (run `46185604986`): test 3.11/3.13, browser, wheel. E2E browser impor duplikat → review → ekspor PASS dalam namespace jaringan offline. Review independen snapshot Rintis/Lacak/Pantau/Operasi sudah dijalankan; temuan penting (atomisitas item Rintis, pause, kegagalan Pantau, relasi Lacak usang) diperbaiki dan diuji. Residual rilis tetap tercatat.
 
 Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebuild. Workspace merupakan repositori Git; status commit/diff tidak diperiksa di sini. Klaim lama “bukan repositori git”, “26 tes final” dan “semua P0 selesai” dicabut.
 
@@ -53,4 +53,4 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 
 [Ledger koordinator](.agent/coordinator/COMPLETION.md), [hasil pengujian](HASIL-PENGUJIAN.md), [status fitur](docs/STATUS-FITUR.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md), [backup/restore](docs/BACKUP-RESTORE.md), [9Router](docs/AI-9ROUTER.md).
 
-Review statis bukan reproduksi runtime. RED/GREEN historis berlaku pada snapshot yang disebut, bukan seluruh perubahan terbaru. Validasi snapshot ini: **914 passed in 61.18s**, head migrasi `0006_tilik_official_ref_unique`, **37 tabel**, wheel build lulus. Target nyata dan AI eksternal sengaja tidak diuji. Angka performa lama tidak menutup acceptance v0.2.
+Review statis bukan reproduksi runtime. RED/GREEN historis berlaku pada snapshot yang disebut, bukan seluruh perubahan terbaru. Validasi snapshot ini: **916 passed in 62.89s**, head migrasi `0006_tilik_official_ref_unique`, **37 tabel**, wheel build lulus. Target nyata dan AI eksternal sengaja tidak diuji. Angka performa lama tidak menutup acceptance v0.2.
