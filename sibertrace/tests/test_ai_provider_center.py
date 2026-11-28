@@ -280,6 +280,36 @@ def test_discovery_errors_are_mapped_without_raw_body(app_env, monkeypatch,
     assert response.json()["detail"] == message
 
 
+def test_unreadable_key_degrades_without_crash(app_env, monkeypatch):
+    from sibertrace import ai_providers
+    from sibertrace.ai_secrets import SecretStoreError
+
+    _, client, settings = app_env
+    login(client, settings)
+    data = create_provider(client, nama="Kunci Hilang", slug="kunci-hilang")
+    monkeypatch.setattr(ai_providers.SecretStore, "decrypt",
+                        lambda self, token: (_ for _ in ()).throw(
+                            SecretStoreError("API key tidak dapat didekripsi; ganti key")))
+    tested = client.post(f"/api/nalar/providers/{data['id']}/test", headers=ORIGIN)
+    assert tested.status_code == 200, tested.text
+    assert tested.json()["status"] == "kunci_tidak_terbaca"
+    assert "pasang ulang key" in tested.json()["pesan"]
+
+
+def test_discover_unreadable_key_maps_to_safe_error(monkeypatch):
+    from sibertrace import ai_providers
+    from sibertrace.ai_secrets import SecretStoreError
+
+    monkeypatch.setattr(ai_providers, "network_allowed", lambda *args: True)
+    monkeypatch.setattr(ai_providers, "provider_key",
+                        lambda *args: (_ for _ in ()).throw(
+                            SecretStoreError("API key tidak dapat didekripsi")))
+    with pytest.raises(ai_providers.ProviderFetchError) as caught:
+        ai_providers.discover(None, None, object())
+    assert "tersimpan tidak dapat didekripsi" in str(caught.value)
+    assert "ganti key" not in str(caught.value)
+
+
 def test_empty_catalog_returns_404(app_env, monkeypatch):
     from sibertrace import ai_providers
 

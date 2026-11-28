@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import urlsplit
 
-from .ai_secrets import SecretStore
+from .ai_secrets import SecretStore, SecretStoreError
 from .config import Settings
 from .models import AIModel, AIProvider, utcnow
 from .ssrf import is_public_ip
@@ -207,7 +207,12 @@ def _headers(provider: AIProvider, key: str) -> dict:
 
 def check_connection(db, settings: Settings, provider: AIProvider) -> dict:
     allow_net = network_allowed(db, settings, provider)
-    key = provider_key(settings, provider)
+    try:
+        key = provider_key(settings, provider)
+    except SecretStoreError:
+        return {"ok": False, "mode": "mock" if not allow_net else "jaringan",
+                "status": "kunci_tidak_terbaca",
+                "pesan": "API key tersimpan tidak dapat didekripsi; pasang ulang key"}
     if provider.auth_mode != "none" and not key:
         return {"ok": False, "mode": "mock" if not allow_net else "jaringan",
                 "status": "tanpa_key", "pesan": "API key belum dipasang"}
@@ -234,7 +239,11 @@ def discover(db, settings: Settings, provider: AIProvider) -> tuple[list[Catalog
     """Kembalikan (model, mode). Mode simulasi memakai katalog mock lokal."""
     if not network_allowed(db, settings, provider):
         return simulation_catalog(), "mock"
-    key = provider_key(settings, provider)
+    try:
+        key = provider_key(settings, provider)
+    except SecretStoreError as e:
+        raise ProviderFetchError(
+            0, "API key tersimpan tidak dapat didekripsi; pasang ulang key") from e
     base = egress_guard(provider.endpoint, allow_loopback=provider.koneksi == "lokal")
     try:
         payload = _request_json(catalog_url(base), headers=_headers(provider, key),
