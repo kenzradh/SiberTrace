@@ -1,9 +1,9 @@
 # Progres — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite
-gabungan **909 passed in 57.88s** (Python 3.14 lokal), bukan penjumlahan tes
+gabungan **914 passed in 61.18s** (Python 3.14 lokal), bukan penjumlahan tes
 paralel. CI hijau `1ebc536` (run `46185604986`). Browser E2E Chromium offline
-impor→investigasi→review→ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
+impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
 ke `0006_tilik_official_ref_unique` terverifikasi 37 tabel. Review independen
 snapshot Rintis/Lacak/Pantau/Operasi belum dijalankan. Detail status dan
 residual ada di [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
@@ -18,7 +18,7 @@ residual ada di [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
   publik tetap terkunci sampai izin/lisensi diverifikasi.
 - Lacak memisahkan relationship/risk/evidence score dan menampilkan Jaring hanya
   untuk relasi yang didukung sinyal.
-- Alur kompetisi offline (impor→investigasi→review→persetujuan→ekspor) PASS
+- Alur kompetisi offline (impor duplikat + buka kandidat terinvestigasi → review → persetujuan → ekspor) PASS
   di browser; kemiripan/AI tidak mengubah status kandidat menjadi ilegal.
 - Dedupe Tilik 100k turun 3,327 s → 0,296 s lewat proyeksi kolom; korelasi
   tetap 6,6 s. Profiling menempatkan `_matches`/`levenshtein` dan seed DB
@@ -50,7 +50,7 @@ residual ada di [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
 | ST-003–ST-007 | Proxy/HTTPS deployment; filesystem TOCTOU bukti dan provider nyata tetap residual. |
 | ST-008 | Heartbeat lintas host/NFS; efek luar DB setelah lease hilang. |
 | P1 impor/AI | Continuity billing terhadap provider nyata; provider eksternal tidak diuji. Konkurensi impor sudah diuji. Ledger sudah ikut backup/restore. |
-| P1 Nalar/UI/install | Release workflow saat tag dan upgrade drift; E2E UI impor→review→ekspor sudah PASS offline. |
+| P1 Nalar/UI/install | Release workflow saat tag dan upgrade drift; E2E UI impor duplikat → review → ekspor sudah PASS offline. |
 | P9/rilis | Review independen snapshot final; commit/push; persetujuan akhir. |
 | Sumber nyata | Integrasi Rintis publik, crawling investigasi, izin/ketentuan. |
 | AI | Provider 9Router/DeepSeek/Ollama nyata, billing continuity, budget per provider. |

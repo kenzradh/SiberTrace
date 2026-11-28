@@ -154,7 +154,7 @@ assert(await evaluate(`(() => {
   return !!button && button.disabled && document.body.textContent.includes('Nonaktif:');
 })()`), "API resmi terkunci dengan alasan");
 
-// Full competition flow: import -> inspected candidate -> human review -> export.
+// Competition flow: duplicate import -> seeded inspected candidate -> review -> export.
 const fixtureUrl = "https://gamblax.co.id";
 async function clickInRow(text, label) {
   return evaluate(`(() => {
@@ -250,6 +250,6 @@ assert(exported.urls.includes(fixtureUrl), "URL kandidat tidak ada di ekspor");
 await evaluate(`location.hash="/"`);
 await waitFor(`document.body.innerText.includes('Poin resmi')`, "ringkasan kompetisi");
 assert(await evaluate(`document.body.innerText.includes('BELUM DIKETAHUI (hanya dari panitia)')`), "poin resmi tidak diklaim");
-console.log("browser E2E import -> investigation -> review -> export: PASS");
+console.log("browser E2E duplicate import + seeded investigation -> review -> export: PASS");
 console.log("browser login, twelve routes, AI provider mock flow, Tilik lock notice, literal DOM payload: PASS");
 socket.close();

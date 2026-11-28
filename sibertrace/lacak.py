@@ -330,6 +330,47 @@ def _matches(db: Session, blocked: dict[int, _Profile],
             pairs[(cid, bid)] = signals
     return pairs
 
+def _mark_stale(db: Session, seen_ids: set[int], scope_ids: list[int] | None,
+                user_id: int | None) -> int:
+    """Relasi yang tidak lagi muncul tidak boleh tampak masih berbukti."""
+    query = select(LacakRelation)
+    if scope_ids is not None:
+        if not scope_ids:
+            return 0
+        query = query.where(LacakRelation.candidate_id.in_(scope_ids))
+    if seen_ids:
+        query = query.where(~LacakRelation.id.in_(seen_ids))
+    jumlah = 0
+    for rel in db.scalars(query).all():
+        if (rel.verdict == "tidak_terkait" and rel.review_status == "belum_direview"
+                and rel.evidence_score == 0 and rel.signal_groups == 0):
+            continue
+        verdict_lama = rel.verdict
+        review_lama = rel.review_status
+        rel.verdict = "tidak_terkait"
+        rel.relationship_score = 0.0
+        rel.risk_score = 0.0
+        rel.evidence_score = 0.0
+        rel.signal_groups = 0
+        rel.signals = "[]"
+        rel.explanation = json.dumps(
+            ["relasi tidak lagi didukung bukti pada analisis terakhir"],
+            ensure_ascii=False)
+        rel.updated_at = utcnow()
+        db.execute(delete(LacakEvidence).where(
+            LacakEvidence.relation_id == rel.id))
+        if review_lama != "belum_direview":
+            rel.review_status = "belum_direview"
+            audit_fn(db, "lacak", "review_direset", subjek=f"rel#{rel.id}",
+                     detail={"dari": verdict_lama, "ke": "tidak_terkait",
+                             "review_sebelumnya": review_lama,
+                             "sebab": "relasi_usang"}, user_id=user_id)
+        audit_fn(db, "lacak", "relasi_usang", subjek=f"rel#{rel.id}",
+                 detail={"dari": verdict_lama, "review_sebelumnya": review_lama},
+                 user_id=user_id)
+        jumlah += 1
+    return jumlah
+
 def analyze(db: Session, candidate_ids: list[int] | None = None,
             blocked_candidate_ids: list[int] | None = None,
             min_relationship: float = 0.20, persist: bool = True,
@@ -337,6 +378,10 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
     blocked_set = set(blocked_candidate_ids) if blocked_candidate_ids is not None \
         else blocked_ids(db)
     if not blocked_set:
+        if persist:
+            dibersihkan = _mark_stale(db, set(), candidate_ids, user_id)
+            if dibersihkan:
+                db.commit()
         return {"pasangan": 0, "terkait_kuat": 0, "perlu_review": 0,
                 "tidak_terkait": 0, "catatan": "belum ada blokir resmi"}
     if candidate_ids is not None:
@@ -352,6 +397,7 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
     pairs = _matches(db, source_profiles, new_profiles)
     result = {"pasangan": 0, "terkait_kuat": 0, "perlu_review": 0,
               "tidak_terkait": 0, "relasi": []}
+    seen_ids: set[int] = set()
     for (cid, bid), signals in pairs.items():
         target = new_profiles[cid]
         source = source_profiles[bid]
@@ -368,6 +414,7 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                 rel = LacakRelation(candidate_id=cid, blocked_candidate_id=bid)
                 db.add(rel)
                 db.flush()
+            seen_ids.add(rel.id)
             verdict_lama = rel.verdict
             review_lama = rel.review_status
             rel.verdict = score["verdict"]
@@ -401,6 +448,7 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                 "url_diblokir": source.candidate.url_normatif,
                 "signals": signals, **score})
     if persist:
+        _mark_stale(db, seen_ids, candidate_ids, user_id)
         audit_fn(db, "lacak", "analisis_korelasi", subjek="dataset",
                  detail={"pasangan": result["pasangan"],
                          "terkait_kuat": result["terkait_kuat"],

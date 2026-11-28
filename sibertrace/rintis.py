@@ -287,7 +287,9 @@ def _accept(db: Session, settings, run: RintisRun, seed: DomainSeed, host: str,
         db.flush()
     if queue and candidate_id is not None:
         from .pipeline import start_pipeline
-        start_pipeline(db, [candidate_id])
+        # Satu transaksi per item: commit di sini akan memutus cursor/check dari
+        # kandidat dan membuat resume melewati item yang belum tercatat.
+        start_pipeline(db, [candidate_id], commit=False)
     return domain, candidate_id
 
 def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
@@ -323,6 +325,7 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
     for index in range(max(offset, run.cursor), offset + len(window)):
         db.refresh(run)
         if run.status == "dijeda":
+            run.candidate_ids = json.dumps(accepted_ids)
             _write_checkpoint(run)
             audit_fn(db, "rintis", "dijeda", subjek=f"run#{run.id}",
                      detail={"cursor": run.cursor}, user_id=run.user_id)
@@ -365,6 +368,9 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
                         accepted_ids.append(candidate_id)
                     _record_check(db, run, host, "diterima",
                                   "domain baru masuk bank kandidat", seed, domain)
+            # Tulis kumulatif setiap item agar pause eksternal tidak kehilangan
+            # kandidat yang sudah diterima sebelum run berhenti.
+            run.candidate_ids = json.dumps(accepted_ids)
             _write_checkpoint(run)
             db.commit()
         except Exception as exc:  # noqa: BLE001 - satu item gagal tidak boleh mengunci run

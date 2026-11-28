@@ -268,7 +268,8 @@ def run_check(db: Session, settings, watch: PantauWatch,
         _notification(db, watch, "warn", "Pemeriksaan terkunci", reason)
     elif mode != "simulasi" and watch.candidate_id is not None:
         from .pipeline import start_pipeline
-        start_pipeline(db, [watch.candidate_id])
+        # Jangan commit di tengah: PantauCheck harus satu transaksi dengan job.
+        start_pipeline(db, [watch.candidate_id], commit=False)
         status = "dijadwalkan"
         result["pipeline"] = "dijadwalkan"
     else:
@@ -323,6 +324,21 @@ def _claim_watch(db: Session, watch: PantauWatch, now) -> bool:
     db.commit()
     return claim.rowcount == 1
 
+def _fail_watch(db: Session, watch_id: int, error: Exception,
+                user_id: int | None, claimed_at) -> None:
+    """Kembalikan jadwal yang gagal agar pemeriksaan berikutnya mencoba lagi."""
+    watch = db.get(PantauWatch, watch_id)
+    if watch is not None and watch.status == "aktif":
+        checked = db.scalar(select(PantauCheck.id).where(
+            PantauCheck.watch_id == watch_id,
+            PantauCheck.checked_at >= claimed_at))
+        if checked is None:
+            watch.next_check_at = claimed_at
+    audit_fn(db, "pantau", "pemeriksaan_gagal", subjek=f"watch#{watch_id}",
+             detail={"error": f"{type(error).__name__}: {error}"[:500]},
+             user_id=user_id)
+    db.commit()
+
 def run_due(db: Session, settings, user_id: int | None = None,
             limit: int = 50) -> dict:
     now = utcnow()
@@ -332,11 +348,18 @@ def run_due(db: Session, settings, user_id: int | None = None,
         .order_by(PantauWatch.next_check_at, PantauWatch.id).limit(max(1, min(500, limit)))
     ).all()
     hasil = []
+    gagal = 0
     for watch in rows:
+        watch_id = watch.id
         if not _claim_watch(db, watch, now):
             continue
-        hasil.append(run_check(db, settings, watch, user_id=user_id))
-    return {"diperiksa": len(hasil), "hasil": hasil}
+        try:
+            hasil.append(run_check(db, settings, watch, user_id=user_id))
+        except Exception as exc:  # noqa: BLE001 - satu watch gagal tidak menghentikan sisanya
+            db.rollback()
+            _fail_watch(db, watch_id, exc, user_id, now)
+            gagal += 1
+    return {"diperiksa": len(hasil), "gagal": gagal, "hasil": hasil}
 
 def notifications(db: Session, status: str | None = None, page: int = 1,
                   per_page: int = 50) -> dict:

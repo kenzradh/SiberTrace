@@ -62,9 +62,9 @@ dinaikkan hanya karena kode atau tes ada.
 
 Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 
-- Suite penuh gabungan: **909 passed, 0 failed, 57,88 s** (run langsung; Python 3.14 lokal).
+- Suite penuh gabungan: **914 passed, 0 failed, 61,18 s** (run langsung; Python 3.14 lokal).
 - Browser smoke Chromium: login, **12 rute**, alur provider AI mock, kunci Tilik,
-  payload HTML literal, dan E2E impor→investigasi→review→ekspor **PASS**.
+  payload HTML literal, dan E2E impor duplikat + buka kandidat terinvestigasi → review → ekspor **PASS**.
 - Batas klaim: skor AI/kemiripan tidak mengubah status kandidat menjadi
   `terindikasi_ilegal`; KPI UI menyebutnya indikasi review, bukan putusan hukum.
 - Wheel: `pip wheel . --no-deps` berhasil; wheel memuat frontend, alembic, dan

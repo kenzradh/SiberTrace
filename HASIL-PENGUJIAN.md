@@ -1,9 +1,10 @@
 # Hasil Pengujian — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. Suite gabungan Phase 1 + snapshot Rintis/Lacak/Pantau/Operasi:
-**909 passed in 57.88s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
-Review independen snapshot Rintis/Lacak/Pantau/Operasi belum dijalankan. Semua angka berasal
-dari eksekusi nyata; gate rilis penuh belum selesai.
+**914 passed in 61.18s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
+Review independen snapshot Rintis/Lacak/Pantau/Operasi sudah dijalankan; temuan penting
+diperbaiki dengan regresi, verifikasi ulang reviewer menyusul. Semua angka berasal dari
+eksekusi nyata; gate rilis penuh belum selesai.
 
 ## Verifikasi Phase 1
 
@@ -24,7 +25,7 @@ dari eksekusi nyata; gate rilis penuh belum selesai.
 
 ## Verifikasi Phase 2
 
-- Rintis/Lacak/Pantau/Mata/Operasi: 7 tes layanan/API lulus offline. Rintis memakai fixture
+- Rintis/Lacak/Pantau/Mata/Operasi: tes layanan/API lulus offline. Rintis memakai fixture
   sintetis; `public_mirror` menolak tanpa izin + verifikasi lisensi dan membatasi path ke
   `data_dir`. Tidak ada koneksi jaringan pada modul ini.
 - Lacak memisahkan `relationship_score`, `risk_score`, dan `evidence_score`; verdict
@@ -53,13 +54,14 @@ dari eksekusi nyata; gate rilis penuh belum selesai.
   sebagai biaya utama, bukan dedupe; Rust belum dijustifikasi.
 - Frontend dipecah: `frontend/app.js` 1.360 → 1.016 baris, halaman operasi
   dipindah ke `frontend/pages-ops.js` (344 baris). Browser smoke 12 rute dan
-  E2E impor→investigasi→review→ekspor tetap PASS.
+  E2E impor duplikat + buka kandidat terinvestigasi → review → ekspor tetap PASS.
 
 ## Verifikasi Phase 5
 
-- Alur kompetisi offline berjalan penuh di Chromium: impor fixture → investigasi
-  (risk/evidence) → klaim → review manusia → persetujuan → draf laporan →
-  ekspor JSON. Smoke 12 rute tetap PASS.
+- Alur kompetisi offline berjalan di Chromium: impor URL duplikat seed, buka
+  kandidat seed yang sudah diinvestigasi (risk/evidence), klaim, review manusia,
+  persetujuan, draf laporan, lalu ekspor JSON. Impor duplikat tidak memicu
+  investigasi baru; smoke 12 rute tetap PASS.
 - Ekspor/kirim laporan tetap terfence pada persetujuan manusia; tes laporan
   menolak ekspor/kirim sebelum approval dan setelah status terminal.
 - Kemiripan konten Tilik hanya mengisi indikasi internal; tes baru memastikan
@@ -69,6 +71,24 @@ dari eksekusi nyata; gate rilis penuh belum selesai.
   klaim.
 - Resume: data kompetisi nyata, aturan submit, dan pengiriman manual ke panitia
   belum diuji; tidak ada klaim kelayakan resmi.
+
+## Verifikasi review independen
+
+- Review `86cb036..efced6a` menemukan empat isu penting dan dua minor. Perbaikan:
+  item Rintis kini satu transaksi (`start_pipeline(commit=False)`) sehingga
+  cursor, cek, kandidat, dan job tidak terpisah; run yang dijeda menyimpan
+  `candidate_ids` kumulatif; Pantau mengembalikan jadwal dan mencatat audit saat
+  satu watch gagal tanpa menghentikan watch lain; relasi Lacak yang hilang atau
+  turun di bawah ambang ditandai `tidak_terkait`, bukti dihapus, review manusia
+  direset dengan audit; sidik konten rusak tidak lagi membuat pemeriksaan 500.
+- Regresi baru: kegagalan setelah pipeline tidak meninggalkan item separuh,
+  pause→resume mempertahankan kandidat, watch gagal dicoba ulang, relasi usang
+  dibersihkan, sidik rusak aman. Suite **914 passed in 61.18s**.
+- Verifikasi ulang: migrasi fresh dan upgrade `0005`→`0006` (37 tabel), wheel
+  92 entri dengan aset runtime, arsip 116 source/dokumen + manifest/testzip.
+- Residual: klaim Rintis/Pantau masih diuji sekuensial, bukan thread/proses
+  nyata; proses yang mati di tengah run `berjalan` belum diuji; data/sumber/
+  provider nyata tetap terkunci.
 
 ## Verifikasi pendukung
 

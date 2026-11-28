@@ -735,3 +735,12 @@ def test_kemiripan_internal_tidak_mengubah_status_kandidat(env):
     # Kemiripan hanya indikasi internal; status kandidat tidak menjadi ilegal.
     assert cand.status == before == "kandidat_baru"
     assert rec.status_duplikasi_internal == "kemiripan_konten"
+
+def test_sidik_konten_rusak_tidak_membuat_pemeriksaan_gagal(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://sidik-rusak.example/", text="teks uji")
+    rec.content_fingerprint = "bukan-hex"
+    db.commit()
+    hasil = tilik.check_duplicates(db, cand, user_id=users[0].id)
+    assert hasil["verdict"] == "unik"
+    assert rec.content_fingerprint == ""

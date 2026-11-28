@@ -25,9 +25,9 @@
 - Phase 3: dedupe Tilik memakai proyeksi kolom; benchmark 100k turun 3,327 s → 0,296 s. Profiling 10k mencatat korelasi `_matches`/`levenshtein` sebagai biaya utama, jadi Rust ditunda. Halaman operasi frontend dipindah ke `pages-ops.js`.
 
 ### Status validasi
-- Suite gabungan: **909 passed in 57.88s** (Python 3.14 lokal, 2026-11-29); CI final hijau `1ebc536` (run `46185604986`: test 3.11/3.13, browser, wheel).
+- Suite gabungan: **914 passed in 61.18s** (Python 3.14 lokal, 2026-11-29); CI final hijau `1ebc536` (run `46185604986`: test 3.11/3.13, browser, wheel).
 - [Audit](AUDIT-IMPLEMENTASI.md), [hasil](HASIL-PENGUJIAN.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md) membedakan regresi, hipotesis dan residual.
-- Browser E2E Chromium dalam namespace jaringan offline: impor→investigasi→review→persetujuan→draf laporan→ekspor JSON PASS; wheel smoke dan benchmark klasifikasi/skala tersedia.
+- Browser E2E Chromium dalam namespace jaringan offline: impor duplikat + buka kandidat terinvestigasi→review→persetujuan→draf laporan→ekspor JSON PASS; wheel smoke dan benchmark klasifikasi/skala tersedia.
 - Residual: breaker lintas host/NFS, heartbeat lintas host, deployment proxy/HTTPS, upgrade dependency drift, continuity billing provider nyata, verifikasi release workflow saat tag, persetujuan rilis akhir. Belum competition-ready.
 - Mata/Jaring tetap rencana. Benchmark sintetis telah dituning, bukan pristine holdout. Target nyata dan AI eksternal sengaja tidak diuji.
 

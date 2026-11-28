@@ -227,7 +227,13 @@ def check_duplicates(db: Session, cand: Candidate, user_id: int | None = None) -
     self_fp = rec.content_fingerprint or content_fingerprint(self_text)
     if self_fp:
         rec.content_fingerprint = self_fp
-    self_bits = int(self_fp, 16) if self_fp else None
+    try:
+        self_bits = int(self_fp, 16) if self_fp else None
+    except (TypeError, ValueError):
+        # Sidik lama/rusak tidak boleh membuat pemeriksaan duplikasi 500.
+        self_bits = None
+        rec.content_fingerprint = ""
+        self_fp = ""
     title_matches: list[dict] = []
     # Proyeksi kolom: hindari memuat dua entitas ORM untuk setiap rekaman.
     for rec_id, cid, other_fp, title_hash, url, host in db.execute(

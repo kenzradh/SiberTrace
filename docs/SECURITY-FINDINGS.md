@@ -1,6 +1,6 @@
 # Temuan Keamanan — SiberTrace v0.2
 
-Tanggal **2026-11-29**. Audit belum ditutup. Suite gabungan **909 passed in 57.88s** (Python 3.14 lokal); CI hijau `1ebc536` (run `46185604986`). E2E browser offline impor→review→ekspor PASS. Review independen snapshot Rintis/Lacak/Pantau/Operasi belum. Residual rilis tetap tercatat.
+Tanggal **2026-11-29**. Audit belum ditutup. Suite gabungan **914 passed in 61.18s** (Python 3.14 lokal); CI hijau `1ebc536` (run `46185604986`). E2E browser offline impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS. Review independen snapshot Rintis/Lacak/Pantau/Operasi dijalankan; temuan penting diperbaiki dengan regresi. Residual rilis tetap tercatat.
 
 “Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
 

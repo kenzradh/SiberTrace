@@ -435,7 +435,8 @@ def ensure_investigation(db: Session, cand: Candidate,
 
 
 def start_pipeline(db: Session, candidate_ids: list[int],
-                   pipeline_version: int = PIPELINE_VERSION) -> dict:
+                   pipeline_version: int = PIPELINE_VERSION,
+                   commit: bool = True) -> dict:
     dibuat = 0
     for cid in candidate_ids:
         cand = db.get(Candidate, cid)
@@ -459,7 +460,8 @@ def start_pipeline(db: Session, candidate_ids: list[int],
                 pass
         audit_fn(db, "pipeline", "dijalankan", subjek=f"cand#{cid}",
                  detail={"stages": STAGES, "pipeline_version": pipeline_version})
-    db.commit()
+    if commit:
+        db.commit()
     return {"jobs_dibuat": dibuat}
 
 
