@@ -933,9 +933,20 @@ def settings_izin(payload: dict, db: Session = Depends(get_db),
     if jenis not in ("jaringan", "sumber"):
         raise HTTPException(400, "jenis izin harus 'jaringan' atau 'sumber'")
     allowed = payload.get("allowed") is True
+    expires_at = payload.get("expires_at")
+    scope = mode_lock.parse_scope(payload.get("scope"))
+    if allowed:
+        if not mode_lock.expiry_ok(expires_at):
+            raise HTTPException(400, "expires_at wajib dan harus di masa depan")
+        if scope is None or not scope <= set(mode_lock.ALL_MODES) | {"semua"}:
+            raise HTTPException(400,
+                                "scope izin harus daftar mode yang valid atau 'semua'")
     data = {"allowed": allowed, "allowed_by": user.id,
             "allowed_at": utcnow().isoformat(),
             "catatan": str(payload.get("catatan", ""))[:500]}
+    if allowed:
+        data["expires_at"] = expires_at
+        data["scope"] = sorted(scope)
     key = f"izin.{jenis}"
     row = db.get(SystemSetting, key)
     if row is None:

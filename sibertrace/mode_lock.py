@@ -13,7 +13,7 @@ Persyaratan dipisah:
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from .models import SystemSetting
 
 REAL_MODES = ("investigasi", "kompetisi")
 ALL_MODES = ("simulasi", "investigasi", "kompetisi")
+CLOCK_SKEW = timedelta(seconds=300)
 
 # Mode yang boleh diaktifkan untuk tiap profil data.
 PROFILE_MODES = {
@@ -49,13 +50,44 @@ def _timestamp(raw) -> datetime | None:
     if not isinstance(raw, str) or len(raw) < 19 or raw[10] != "T":
         return None
     try:
-        return datetime.fromisoformat(raw)
+        parsed = datetime.fromisoformat(raw)
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
-def _ts_ok(data: dict) -> bool:
-    return _timestamp(data.get("allowed_at") or data.get("verified_at")) is not None
+def expiry_ok(raw) -> bool:
+    """Izin harus punya waktu kedaluwarsa yang masih berlaku."""
+    expires = _timestamp(raw)
+    return expires is not None and expires > datetime.now(timezone.utc)
+
+
+def parse_scope(raw) -> set[str] | None:
+    """Scope izin: daftar mode yang diizinkan, atau 'semua'."""
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return None
+    values = {value.strip() for value in raw
+              if isinstance(value, str) and value.strip()}
+    return values or None
+
+
+def _scope_ok(data: dict, target: str) -> bool:
+    scope = parse_scope(data.get("scope"))
+    return scope is not None and ("semua" in scope or target in scope)
+
+
+def _ts_ok(data: dict, *, require_expiry: bool = True) -> bool:
+    """Timestamp harus lampau (bukan masa depan); izin juga harus belum kedaluwarsa."""
+    stamp = _timestamp(data.get("allowed_at") or data.get("verified_at"))
+    if stamp is None:
+        return False
+    if stamp > datetime.now(timezone.utc) + CLOCK_SKEW:
+        return False
+    return expiry_ok(data.get("expires_at")) if require_expiry else True
 
 
 def _schedule_ok(data: dict) -> bool:
@@ -77,12 +109,17 @@ def requirements(db: Session, target: str) -> dict:
     jadwal = _load_json(db, "jadwal.kompetisi")
 
     checks = {
-        "izin_jaringan": _flag(network) and _ts_ok(network) and bool(network.get("allowed_by")),
-        "izin_sumber": _flag(sumber) and _ts_ok(sumber) and bool(sumber.get("allowed_by")),
+        "izin_jaringan": (_flag(network) and _ts_ok(network)
+                          and bool(network.get("allowed_by"))
+                          and _scope_ok(network, target)),
+        "izin_sumber": (_flag(sumber) and _ts_ok(sumber)
+                        and bool(sumber.get("allowed_by"))
+                        and _scope_ok(sumber, target)),
     }
     if target == "kompetisi":
         checks["jadwal_terbaca"] = _schedule_ok(jadwal)
-        checks["verifikasi_aturan"] = (_flag(aturan, "verified") and _ts_ok(aturan)
+        checks["verifikasi_aturan"] = (_flag(aturan, "verified")
+                                       and _ts_ok(aturan, require_expiry=False)
                                        and bool(aturan.get("verified_by"))
                                        and bool(aturan.get("sumber")))
     return checks
