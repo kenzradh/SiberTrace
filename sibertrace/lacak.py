@@ -368,6 +368,8 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                 rel = LacakRelation(candidate_id=cid, blocked_candidate_id=bid)
                 db.add(rel)
                 db.flush()
+            verdict_lama = rel.verdict
+            review_lama = rel.review_status
             rel.verdict = score["verdict"]
             rel.relationship_score = score["relationship_score"]
             rel.risk_score = score["risk_score"]
@@ -376,6 +378,12 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
             rel.signals = json.dumps(signals, ensure_ascii=False)
             rel.explanation = json.dumps(score["explanation"], ensure_ascii=False)
             rel.updated_at = utcnow()
+            if review_lama != "belum_direview" and verdict_lama != score["verdict"]:
+                # Keputusan manusia tidak boleh berubah diam-diam saat bukti berubah.
+                rel.review_status = "belum_direview"
+                audit_fn(db, "lacak", "review_direset", subjek=f"rel#{rel.id}",
+                         detail={"dari": verdict_lama, "ke": score["verdict"],
+                                 "review_sebelumnya": review_lama}, user_id=user_id)
             db.execute(delete(LacakEvidence).where(
                 LacakEvidence.relation_id == rel.id))
             for signal in signals:

@@ -1,7 +1,7 @@
 # Progres — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite
-gabungan **904 passed in 52.79s** (Python 3.14 lokal), bukan penjumlahan tes
+gabungan **908 passed in 56.31s** (Python 3.14 lokal), bukan penjumlahan tes
 paralel. CI hijau `47b81f2` (run `46177682405`). Browser E2E Chromium offline
 impor→investigasi→review→ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
 ke `0006_tilik_official_ref_unique` terverifikasi 37 tabel. Review independen

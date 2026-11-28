@@ -1,7 +1,7 @@
 # Hasil Pengujian — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. Suite gabungan Phase 1 + snapshot Rintis/Lacak/Pantau/Operasi:
-**904 passed in 52.79s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
+**908 passed in 56.31s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
 Review independen snapshot Rintis/Lacak/Pantau/Operasi belum dijalankan. Semua angka berasal
 dari eksekusi nyata; gate rilis penuh belum selesai.
 
@@ -37,6 +37,11 @@ dari eksekusi nyata; gate rilis penuh belum selesai.
   `sidik_tilik_lapor` hanya menghitung kesiapan, tidak menyetujui, mengirim, atau membuat laporan.
 - Migrasi fresh mencapai `0006_tilik_official_ref_unique`, **37 tabel**, termasuk 11 tabel
   baru Rintis/Lacak/Pantau/Operasi. Diverifikasi ulang pada tree gabungan.
+- Audit Phase 2 menutup empat celah dengan regresi: item Rintis yang gagal menandai run
+  `gagal` dan cursor dapat dilanjutkan; resume Rintis memakai klaim CAS sehingga dua
+  pemanggil tidak memproses run yang sama; `run_due` Pantau mengklaim `next_check_at`
+  secara atomik sebelum memeriksa; verdict Lacak yang berubah mereset review manusia dan
+  menulis audit tanpa menyentuh review saat verdict tetap. Empat tes regresi baru lulus.
 
 ## Verifikasi pendukung
 
@@ -64,6 +69,11 @@ dari eksekusi nyata; gate rilis penuh belum selesai.
 - Benchmark korelasi terpisah dari dedupe tercatat di [PERFORMA](docs/PERFORMA.md); angka
   100k berasal dari snapshot Rintis/Lacak dan belum diukur ulang pada tree gabungan.
 - Startup dingin/panas (3 run, median): 1,62 s/118,0 MB dan 0,78 s/114,3 MB.
+- Arsip audit `dist/sibertrace-audit-v0.2.0.zip`: 115 source/dokumen, 117 entri
+  termasuk manifest dan penanda snapshot; manifest SHA256 per file dan `testzip`
+  terverifikasi; pemindaian pola kredensial tidak menemukan kecocokan.
+- Migrasi fresh, wheel, dan smoke browser dijalankan ulang pada CI commit final;
+  angka lokal di atas adalah eksekusi suite sebelum commit dokumentasi.
 
 ## Bukti sebelum/sesudah
 

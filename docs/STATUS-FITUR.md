@@ -17,9 +17,9 @@ dinaikkan hanya karena kode atau tes ada.
 
 | ID | Acceptance | Status | Bukti / residual |
 |---|---|---|---|
-| P1 | Rintis menemukan domain baru dari sumber sah, provenance, checkpoint, izin | Teruji offline; sumber publik terkunci | [RINTIS](RINTIS.md), `test_rintis_lacak_pantau.py`, `test_mata_operasi.py`. Fixture sintetis; `public_mirror` menolak tanpa izin/lisensi. Integrasi sumber nyata belum. |
-| P2 | Lacak mengorelasikan blokir resmi dengan domain baru; skor terpisah; Jaring | Teruji offline | [LACAK](LACAK.md), `test_rintis_lacak_pantau.py`, benchmark `bench_korelasi.py`. Relasi bukan bukti hukum; data lintas instalasi tidak ada. |
-| P3 | Pantau kasus/watchlist/riwayat/status blokir/jadwal/notifikasi/pause/resume/arsip/audit | Teruji offline | [PANTAU](PANTAU.md), `test_rintis_lacak_pantau.py`. Pemeriksaan nyata tetap tunduk izin; tidak ada scheduler latar mandiri selain pemicu eksplisit/Operasi. |
+| P1 | Rintis menemukan domain baru dari sumber sah, provenance, checkpoint, izin | Teruji offline; sumber publik terkunci | [RINTIS](RINTIS.md), `test_rintis_lacak_pantau.py`, `test_mata_operasi.py`. Fixture sintetis; `public_mirror` menolak tanpa izin/lisensi. Item gagal menandai run `gagal` + cursor; resume CAS. Integrasi sumber nyata belum. |
+| P2 | Lacak mengorelasikan blokir resmi dengan domain baru; skor terpisah; Jaring | Teruji offline | [LACAK](LACAK.md), `test_rintis_lacak_pantau.py`, benchmark `bench_korelasi.py`. Verdict berubah mereset review + audit. Relasi bukan bukti hukum; data lintas instalasi tidak ada. |
+| P3 | Pantau kasus/watchlist/riwayat/status blokir/jadwal/notifikasi/pause/resume/arsip/audit | Teruji offline | [PANTAU](PANTAU.md), `test_rintis_lacak_pantau.py`. `run_due` mengklaim jadwal atomik sebelum periksa; pemeriksaan nyata tunduk izin; tidak ada scheduler latar mandiri selain pemicu eksplisit/Operasi. |
 | P4 | Tilik dipertahankan, tidak dilebur ke satu modul besar | Sebagian | `tilik.py` + `tilik_official.py`; Rintis/Lacak/Pantau/Mata/Operasi punya modul sendiri. Pemecahan penuh `tilik.py` menjadi paket ditunda agar tidak merusak impor/API. |
 | P5 | Optimasi `check_duplicates()`; benchmark dedupe dan korelasi terpisah 100–100k | Teruji lokal | [PERFORMA](PERFORMA.md), `bench_korelasi.py`. 100k: dedupe 3,461 s; korelasi 6,984 s; 18.000 pasangan; RSS 776,8 MB. Bukan SLA. |
 | P6 | Pusat provider AI: kustom, katalog, impor, routing, fallback, health, budget, Playground, banding, pemisahan konfigurasi, 9Router, `secret.key`, backup | Sebagian | [AI-9ROUTER](AI-9ROUTER.md), `test_ai_provider_center.py`, `test_pipeline.py`. Mock/offline teruji; provider nyata belum. Budget per provider belum ditegakkan terpisah. |
@@ -62,7 +62,7 @@ dinaikkan hanya karena kode atau tes ada.
 
 Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 
-- Suite penuh: **879 passed, 0 failed, 48,442 s** (JUnit; Python 3.14.10 lokal).
+- Suite penuh gabungan: **908 passed, 0 failed, 56,31 s** (run langsung; Python 3.14 lokal).
 - Browser smoke Chromium: login, **12 rute**, alur provider AI mock, kunci Tilik,
   dan payload HTML literal **PASS**.
 - Wheel: `pip wheel . --no-deps` berhasil; wheel memuat frontend, alembic, dan
@@ -70,7 +70,7 @@ Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 - Migrasi fresh: `alembic upgrade head` ke `0006_tilik_official_ref_unique`,
   **37 tabel**, termasuk 11 tabel Rintis/Lacak/Pantau/Operasi.
 - Benchmark korelasi 100/1.000/10.000/100.000: lihat [PERFORMA](PERFORMA.md).
-- CI GitHub Actions final: diperbarui setelah push; lihat catatan commit/CI.
+- CI GitHub Actions: `47b81f2` hijau; commit final Phase 2 dicek setelah push.
 
 ## Residual yang masih terbuka
 
@@ -79,9 +79,9 @@ Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 3. Provider AI nyata (9Router/DeepSeek/Ollama) dan billing nyata.
 4. Budget per provider belum menjadi penegak terpisah.
 5. Pemecahan penuh `tilik.py`.
-6. E2E UI penuh impor→review→ekspor (smoke sudah, E2E penuh belum).
-7. Race multi-host/PostgreSQL, proxy/HTTPS deployment, heartbeat lintas host.
-8. Dependency lock/fresh resolver dan release workflow saat tag.
+6. Race multi-host/PostgreSQL, proxy/HTTPS deployment, heartbeat lintas host.
+7. Upgrade dependency drift dan release workflow saat tag.
+8. Recovery proses yang mati di tengah run Rintis berstatus `berjalan`.
 
 Tes hijau tidak menutup fitur yang sengaja terkunci. Jangan membaca dokumen ini
 sebagai izin untuk mengakses target nyata atau mengirim laporan.

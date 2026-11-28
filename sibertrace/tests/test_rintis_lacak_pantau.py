@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -10,8 +11,10 @@ from sqlalchemy import select
 
 from sibertrace import lacak, pantau, rintis, tilik
 from sibertrace.config import Settings
-from sibertrace.models import (Candidate, Domain, DomainFact, PantauNotification,
-                               ScanResult, TilikOfficialCheck, utcnow)
+from sibertrace.models import (AuditLog, Candidate, Domain, DomainFact,
+                               LacakRelation, PantauNotification, PantauWatch,
+                               RintisRun, ScanResult, TilikOfficialCheck,
+                               utcnow)
 from sibertrace.urls import dedupe_key, normalize_url
 
 
@@ -214,3 +217,113 @@ def test_pantau_jadwal_notifikasi_pause_arsip_dan_audit(env):
         locked = pantau.create_watch(db, {"candidate_id": cand.id}, settings)
         hasil = pantau.run_check(db, SimpleNamespace(profile="investigasi"), locked)
         assert hasil["status"] == "terkunci"
+
+def test_rintis_item_gagal_menandai_run_dan_bisa_dilanjutkan(env, monkeypatch):
+    settings, app, _ = env
+    gagal_host = "rintis-domain-baru-simulasi.id"
+    asli = rintis._accept
+
+    def _accept_gagal(db, settings_, run, seed, host, queue):
+        if seed.host == gagal_host:
+            raise RuntimeError("kegagalan item sintetis")
+        return asli(db, settings_, run, seed, host, queue)
+
+    monkeypatch.setattr(rintis, "_accept", _accept_gagal)
+    with app.state.session_factory() as db:
+        hasil = rintis.start_run(db, settings, params={"max": 3}, queue=False)
+        assert hasil["status"] == "gagal"
+        assert "RuntimeError" in hasil["error"]
+        assert hasil["cursor"] == 1
+        run_id = hasil["run_id"]
+        run = db.get(RintisRun, run_id)
+        assert run.status == "gagal" and run.finished_at is not None
+        assert run.diterima == 1 and run.duplikat == 0
+
+    monkeypatch.setattr(rintis, "_accept", asli)
+    with app.state.session_factory() as db:
+        lanjut = rintis.start_run(db, settings, resume_run_id=run_id, queue=False)
+        assert lanjut["status"] == "selesai"
+        assert lanjut["cursor"] == 3
+        assert lanjut["diterima"] == 3
+        with pytest.raises(rintis.RintisConflict):
+            rintis.start_run(db, settings, resume_run_id=run_id, queue=False)
+
+
+def test_rintis_resume_diklaim_atomik(env):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        run = RintisRun(adapter="fixture_domain", mode="simulasi",
+                        status="dijeda", params=json.dumps({"max": 1}))
+        db.add(run)
+        db.commit()
+        run_id = run.id
+        assert rintis._claim_resume(db, run_id, None) is True
+        # Pemanggil dengan snapshot lama kalah klaim; run tidak diproses dua kali.
+        assert rintis._claim_resume(db, run_id, None) is False
+        db.refresh(run)
+        assert run.status == "berjalan"
+
+
+def test_pantau_run_due_diklaim_atomik(env):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        cand, _ = _add_candidate(db, "pantau-klaim.id")
+        watch = pantau.create_watch(db, {"candidate_id": cand.id,
+                                         "interval_hours": 2}, settings)
+        now = utcnow()
+        assert pantau._claim_watch(db, watch, now) is True
+        assert pantau._claim_watch(db, watch, now) is False
+        db.refresh(watch)
+        assert watch.next_check_at > now
+
+
+def test_lacak_reset_review_hanya_saat_verdict_berubah(env):
+    _, app, _ = env
+    text = "slot gacor deposit minimum withdraw cepat bonus member baru"
+    with app.state.session_factory() as db:
+        blocked, _ = _add_candidate(
+            db, "lacak-review-asli.com", text=text, title_hash="judul-review",
+            fingerprint=tilik.content_fingerprint(text))
+        baru, _ = _add_candidate(
+            db, "lacak-review-baru.id", text=text, title_hash="judul-review",
+            fingerprint=tilik.content_fingerprint(text))
+        for host in (blocked.host, baru.host):
+            dom = db.scalar(select(Domain).where(Domain.host == host))
+            db.add(DomainFact(domain_id=dom.id, fact_type="registrasi",
+                              value='{"registrant_org": "PT Review"}',
+                              sumber="uji", terverifikasi=True))
+        db.add(TilikOfficialCheck(candidate_id=blocked.id, url=blocked.url_asli,
+                                  status_verifikasi_resmi="ditolak",
+                                  status_duplikasi_global="tidak_duplikat",
+                                  sumber="panitia-uji", external_ref="review-1"))
+        db.commit()
+
+        lacak.analyze(db, persist=True)
+        rel = db.scalar(select(LacakRelation).where(
+            LacakRelation.candidate_id == baru.id))
+        assert rel.verdict == "terkait_kuat"
+        rel.review_status = "disetujui"
+        db.commit()
+
+        # Data tidak berubah: keputusan manusia dipertahankan.
+        lacak.analyze(db, persist=True)
+        db.refresh(rel)
+        assert rel.review_status == "disetujui"
+        assert not db.scalars(select(AuditLog).where(
+            AuditLog.modul == "lacak",
+            AuditLog.aksi == "review_direset")).all()
+
+        # Verdict turun: review manusia tidak boleh tampak masih berlaku.
+        baru.title_hash = ""
+        db.delete(db.scalar(select(DomainFact).where(
+            DomainFact.domain_id == db.scalar(select(Domain.id).where(
+                Domain.host == baru.host)))))
+        db.commit()
+        lacak.analyze(db, persist=True)
+        db.refresh(rel)
+        assert rel.verdict == "tidak_terkait"
+        assert rel.review_status == "belum_direview"
+        audit = db.scalars(select(AuditLog).where(
+            AuditLog.modul == "lacak", AuditLog.aksi == "review_direset")).all()
+        assert len(audit) == 1
+        assert json.loads(audit[0].detail)["dari"] == "terkait_kuat"

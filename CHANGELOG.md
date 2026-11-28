@@ -4,6 +4,7 @@
 
 ### Fitur baru
 - Pusat penyedia AI: adapter OpenAI-compatible/DeepSeek, CRUD provider lewat UI, discovery katalog, impor model idempoten, model aktif tanpa restart, kunci API terenkripsi Fernet (`secret.key` terpisah dari DB; env `SIBERTRACE_SECRET_KEY`), gate egress terpisah dari SSRF crawler, dan fallback aman saat kunci tidak terbaca.
+- Rintis/Lacak/Pantau/Mata/Operasi: penemuan domain lawful dengan provenance/checkpoint, korelasi blokir resmi dengan tiga skor terpisah, watchlist/kasus/notifikasi, analisis visual lokal, dan satu bank kandidat sampai serah terima manusia. Sumber publik nyata tetap terkunci.
 - Tilik: lapisan lintas modul untuk deduplikasi internal/global, prioritas, antrean, klaim operator, pengiriman manual, dan verifikasi resmi. Status investigasi, pengiriman, duplikasi, review dan resmi dipisah; tidak ada submit otomatis. Lihat [docs/TILIK.md](docs/TILIK.md).
 - CI GitHub Actions (suite 3.11/3.13, wheel, browser smoke) terverifikasi hijau 2026-11-28, release workflow, benchmark skala `bench_scale.py`, dan runner browser yang dapat dikonfigurasi env.
 
@@ -19,9 +20,10 @@
 - Backup/restore menolak overwrite/DB kosong, ledger budget AI dipulihkan sebagai sidecar, dan publish memakai staging `.partial` + fsync + hard link tanpa target parsial; [prosedur](docs/BACKUP-RESTORE.md) tetap berlaku.
 - Penulis SQLite memakai `BEGIN IMMEDIATE` untuk mencegah `SQLITE_BUSY_SNAPSHOT`; kirim laporan terfence pada claim dan `dikirim_at`.
 - `requirements.lock` universal berhash; CI install dari lock. Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 0.2.0.
+- Audit Phase 2: item Rintis gagal menandai run `gagal` + cursor dan resume CAS; `run_due` Pantau mengklaim `next_check_at` atomik; verdict Lacak berubah mereset review manusia + audit.
 
 ### Status validasi
-- Suite aktual: **681 passed in 37.02s** (Python 3.14 lokal, 2026-11-29); CI hijau `47b81f2` (run `46177682405`: test 3.11/3.13, browser, wheel).
+- Suite gabungan: **908 passed in 56.31s** (Python 3.14 lokal, 2026-11-29); CI Phase 1 hijau `47b81f2` (run `46177682405`: test 3.11/3.13, browser, wheel); commit final Phase 2 dicek setelah push.
 - [Audit](AUDIT-IMPLEMENTASI.md), [hasil](HASIL-PENGUJIAN.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md) membedakan regresi, hipotesis dan residual.
 - Browser E2E Chromium dalam namespace jaringan offline: impor→investigasi→review→persetujuan→draf laporan→ekspor JSON PASS; wheel smoke dan benchmark klasifikasi/skala tersedia.
 - Residual: breaker lintas host/NFS, heartbeat lintas host, deployment proxy/HTTPS, upgrade dependency drift, continuity billing provider nyata, verifikasi release workflow saat tag, persetujuan rilis akhir. Belum competition-ready.

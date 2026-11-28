@@ -1,6 +1,6 @@
 # Audit Implementasi SiberTrace — v0.2
 
-Pembaruan **2026-11-29**. **Phase 1 stabil; audit dan rilis penuh belum selesai.** Suite gabungan terbaru: **681 passed in 37.02s** (run aktual Python 3.14, bukan penjumlahan); hasil merge Rintis/Lacak/Pantau menunggu run ulang. CI hijau `47b81f2` (run `46177682405`): test 3.11/3.13, browser, wheel. E2E browser impor→review→ekspor PASS dalam namespace jaringan offline. Review independen snapshot Rintis/Lacak/Pantau/Operasi belum. Residual rilis tetap tercatat.
+Pembaruan **2026-11-29**. **Phase 1 stabil; audit dan rilis penuh belum selesai.** Suite gabungan terbaru: **908 passed in 56.31s** (run aktual Python 3.14, bukan penjumlahan), termasuk empat regresi audit Phase 2. CI hijau `47b81f2` (run `46177682405`): test 3.11/3.13, browser, wheel. E2E browser impor→review→ekspor PASS dalam namespace jaringan offline. Review independen snapshot Rintis/Lacak/Pantau/Operasi belum. Residual rilis tetap tercatat.
 
 Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebuild. Workspace merupakan repositori Git; status commit/diff tidak diperiksa di sini. Klaim lama “bukan repositori git”, “26 tes final” dan “semua P0 selesai” dicabut.
 
@@ -21,14 +21,14 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 | P1-AI | Provider efektif, budget atomik, timeout, evidence refs | Validasi provider, kunci Fernet, katalog mock, model aktif tanpa restart, reservasi penuh durable (thread+spawn), grounding kutipan, double-charge fix, routing per tugas + fallback. Residual: continuity ledger restore; provider nyata (9Router/DeepSeek) OFF/tidak diuji; budget per provider belum ditegakkan. |
 | P1-BACKUP | Backup/restore aman, invalid/corrupt, prosedur pemulihan | PR-001, tolak overwrite/DB kosong, roundtrip, sidecar ledger AI; staging `.partial` + fsync + hard-link publish, kegagalan salin/publish rollback tanpa target parsial. Residual: skema asing. |
 | P1-UI | Detail kandidat terbaca, 13 modul terjaga, E2E | Detail kandidat, 12 halaman, login, impor, review tiga transisi, persetujuan, draf laporan, ekspor JSON PASS di Chromium offline. Mata/Jaring tetap rencana. |
-| P1-RINTIS | Penemuan domain lawful + provenance + checkpoint | Adapter fixture dan mirror lokal; path dibatasi `data_dir`; izin/lisensi wajib. Teruji offline. Integrasi sumber publik nyata **terkunci**. |
-| P1-LACAK | Korelasi blokir resmi ↔ domain baru, skor terpisah, Jaring | SimHash/LSH, label, host, registrant, bukti; graph + review manusia. Teruji offline; relasi bukan bukti hukum. |
-| P1-PANTAU | Kasus/watchlist/riwayat/status/jadwal/notifikasi/pause/arsip/audit | Teruji offline. Pemeriksaan dipicu eksplisit/Operasi, bukan scheduler latar mandiri; jaringan nyata tunduk izin. |
+| P1-RINTIS | Penemuan domain lawful + provenance + checkpoint | Adapter fixture dan mirror lokal; path dibatasi `data_dir`; izin/lisensi wajib. Item gagal menandai run `gagal` + cursor; resume diklaim CAS. Teruji offline. Integrasi sumber publik nyata **terkunci**. |
+| P1-LACAK | Korelasi blokir resmi ↔ domain baru, skor terpisah, Jaring | SimHash/LSH, label, host, registrant, bukti; graph + review manusia. Verdict berubah mereset review + audit. Teruji offline; relasi bukan bukti hukum. |
+| P1-PANTAU | Kasus/watchlist/riwayat/status/jadwal/notifikasi/pause/arsip/audit | Teruji offline. `run_due` mengklaim `next_check_at` atomik sebelum memeriksa; pemicu eksplisit/Operasi, bukan scheduler mandiri; jaringan nyata tunduk izin. |
 | P1-OPERASI | Satu bank, siklus Rintis→…→Pantau→serah terima | Teruji offline. Otomatis sampai Pantau; `sidik_tilik_lapor` hanya menghitung kesiapan, tidak menyetujui/mengirim/membuat laporan. |
 | P1-BENCH | Dedupe dan korelasi diukur terpisah 100–100k | Angka benchmark korelasi tercatat di [PERFORMA](docs/PERFORMA.md); dataset sintetis/tuned, bukan SLA. |
 | P1-TILIK-SPLIT | Tilik tidak menjadi satu modul besar | `tilik.py`/`tilik_official.py` + modul terpisah untuk Rintis/Lacak/Pantau/Mata/Operasi. Pemecahan penuh `tilik.py` menjadi paket ditunda; residual di [STATUS-FITUR](docs/STATUS-FITUR.md). |
 | P1-INSTALL | Dependency lock, install dan migrasi fresh/upgrade | Wheel memuat frontend/alembic/fixture; `requirements.lock` universal berhash; clean venv install lock + editable tanpa resolve ulang; versi 0.2.0. Residual: upgrade drift dan release workflow saat tag. |
-| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch lama selesai; review snapshot Rintis/Lacak/Pantau/Operasi belum. CI hijau `47b81f2`; arsip perlu dibangun ulang dari commit final; release workflow baru teruji saat tag; belum competition-ready. |
+| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch lama selesai; review snapshot Rintis/Lacak/Pantau/Operasi belum. Suite 908 lulus; arsip 115 source/dokumen lolos manifest/testzip. CI hijau `47b81f2`; release workflow baru teruji saat tag; belum competition-ready. |
 
 ## Pemetaan 13 modul
 
@@ -52,4 +52,4 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 
 [Ledger koordinator](.agent/coordinator/COMPLETION.md), [hasil pengujian](HASIL-PENGUJIAN.md), [status fitur](docs/STATUS-FITUR.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md), [backup/restore](docs/BACKUP-RESTORE.md), [9Router](docs/AI-9ROUTER.md).
 
-Review statis bukan reproduksi runtime. RED/GREEN historis berlaku pada snapshot yang disebut, bukan seluruh perubahan terbaru. Validasi snapshot ini: **879 passed in 48.44s**, head migrasi `0006_tilik_official_ref_unique`, **37 tabel**, wheel build lulus. Target nyata dan AI eksternal sengaja tidak diuji. Angka performa lama tidak menutup acceptance v0.2.
+Review statis bukan reproduksi runtime. RED/GREEN historis berlaku pada snapshot yang disebut, bukan seluruh perubahan terbaru. Validasi snapshot ini: **908 passed in 56.31s**, head migrasi `0006_tilik_official_ref_unique`, **37 tabel**, wheel build lulus. Target nyata dan AI eksternal sengaja tidak diuji. Angka performa lama tidak menutup acceptance v0.2.

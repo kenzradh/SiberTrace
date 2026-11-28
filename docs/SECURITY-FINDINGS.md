@@ -1,6 +1,6 @@
 # Temuan Keamanan — SiberTrace v0.2
 
-Tanggal **2026-11-29**. Audit belum ditutup. Suite gabungan **904 passed in 52.79s** (Python 3.14 lokal); CI hijau `47b81f2` (run `46177682405`). E2E browser offline impor→review→ekspor PASS. Review independen snapshot Rintis/Lacak/Pantau/Operasi belum. Residual rilis tetap tercatat.
+Tanggal **2026-11-29**. Audit belum ditutup. Suite gabungan **908 passed in 56.31s** (Python 3.14 lokal); CI hijau `47b81f2` (run `46177682405`). E2E browser offline impor→review→ekspor PASS. Review independen snapshot Rintis/Lacak/Pantau/Operasi belum. Residual rilis tetap tercatat.
 
 “Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
 
@@ -18,6 +18,7 @@ Tanggal **2026-11-29**. Audit belum ditutup. Suite gabungan **904 passed in 52.7
 | P1 AI referensi | Kosong/palsu/prefix80+suffix palsu: koordinator, [tes evidence](../sibertrace/tests/test_ai_evidence.py). | Kutipan utuh/confidence menggating skor; kutipan cocok tidak membuktikan klasifikasi benar. |
 | P1 AI budget/provider | [Tes budget](../sibertrace/tests/test_ai_budget.py), [provider](../sibertrace/tests/test_ai_providers.py). | Reservasi thread+spawn, ledger per profil, double-charge fix; provider eksternal tidak diuji, continuity restore belum. |
 | P1 backup | Overwrite/DB kosong/ledger sidecar: [PR-001](../.agent/tasks/PR-001.md), [tes backup](../sibertrace/tests/test_backup.py). | Guard diterima; staging `.partial` + fsync + hard-link publish rollback tanpa target parsial. Residual: kompatibilitas DB asing dan backup bukti. |
+| Phase 2 state | Rintis item gagal + resume CAS, Pantau `run_due` CAS, Lacak review reset: [tes Rintis/Lacak/Pantau](../sibertrace/tests/test_rintis_lacak_pantau.py). | Empat regresi lulus; kegagalan item tidak lagi mengunci run, dua pemanggil tidak memproses run/watch yang sama, review manusia tidak berubah diam-diam. |
 | P1 AI provider center | Kunci API terenkripsi terpisah dari DB, URL divalidasi, egress terpisah dari crawler, routing/fallback, Playground/bandingkan: [tes provider center](../sibertrace/tests/test_ai_provider_center.py), [ai_secrets.py](../sibertrace/ai_secrets.py), [ai_providers.py](../sibertrace/ai_providers.py). | Mock/offline lulus; kunci tidak terbaca gagal-aman; provider nyata tidak diuji sehingga tidak ada klaim koneksi/akurasi eksternal. Budget per provider belum menjadi penegak terpisah. |
 
 ## Hipotesis review umum

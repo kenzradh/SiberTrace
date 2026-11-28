@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from . import mode_lock
@@ -311,6 +311,18 @@ def run_check(db: Session, settings, watch: PantauWatch,
     return {"watch_id": watch.id, "status": status, "mode": mode,
             "result": result, "next_check_at": watch.next_check_at.isoformat()}
 
+def _claim_watch(db: Session, watch: PantauWatch, now) -> bool:
+    """Klaim atomik: pemanggil dengan snapshot basi tidak boleh memeriksa ulang."""
+    claim = db.execute(
+        update(PantauWatch).where(
+            PantauWatch.id == watch.id, PantauWatch.status == "aktif",
+            (PantauWatch.next_check_at.is_(None))
+            | (PantauWatch.next_check_at <= now))
+        .values(next_check_at=now + timedelta(hours=watch.interval_hours))
+        .execution_options(synchronize_session=False))
+    db.commit()
+    return claim.rowcount == 1
+
 def run_due(db: Session, settings, user_id: int | None = None,
             limit: int = 50) -> dict:
     now = utcnow()
@@ -319,7 +331,11 @@ def run_due(db: Session, settings, user_id: int | None = None,
         (PantauWatch.next_check_at.is_(None)) | (PantauWatch.next_check_at <= now))
         .order_by(PantauWatch.next_check_at, PantauWatch.id).limit(max(1, min(500, limit)))
     ).all()
-    hasil = [run_check(db, settings, watch, user_id=user_id) for watch in rows]
+    hasil = []
+    for watch in rows:
+        if not _claim_watch(db, watch, now):
+            continue
+        hasil.append(run_check(db, settings, watch, user_id=user_id))
     return {"diperiksa": len(hasil), "hasil": hasil}
 
 def notifications(db: Session, status: str | None = None, page: int = 1,
