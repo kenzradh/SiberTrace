@@ -91,7 +91,7 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
 
 ## Status verifikasi
 
-Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata (lihat audit): suite final **659 passed in 36.18s**, browser smoke delapan halaman PASS. CI GitHub Actions terverifikasi hijau 2026-11-28 (test 3.11/3.13, browser, wheel); release workflow baru berjalan saat tag.
+Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata (lihat audit): suite final **669 passed in 39.29s**, browser smoke delapan halaman PASS. CI GitHub Actions terverifikasi hijau 2026-11-28 (test 3.11/3.13, browser, wheel); release workflow baru berjalan saat tag.
 Tilik hanya memberi indikasi internal; status duplikat/verifikasi resmi tetap
 `BELUM DIKETAHUI` sampai hasil panitia diimpor melalui jalur sah. Tidak ada
 submit otomatis atau akses akun peserta lain.

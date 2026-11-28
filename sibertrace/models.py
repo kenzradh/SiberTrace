@@ -475,6 +475,12 @@ class TilikOfficialCheck(Base):
     diimpor_oleh: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
+    __table_args__ = (
+        Index("uq_tilik_official_ref", "sumber", "external_ref", unique=True,
+              sqlite_where=text("external_ref != ''"),
+              postgresql_where=text("external_ref != ''")),
+    )
+
 
 class TilikSubmissionEvent(Base):
     """Jejak klaim/pengiriman manual; idempotency key mencegah kirim ganda."""

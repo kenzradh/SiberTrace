@@ -86,12 +86,15 @@ integritas bukti. Ini bukan pengiriman; pengiriman tetap aksi manual terpisah.
 - Bukti diverifikasi ulang sebelum masuk `siap_kirim` dan sebelum mencatat hasil.
   Bukti berubah/hilang mencabut kelayakan, bukan diam-diam diloloskan.
 - Konflik klaim/status mengembalikan 409; tidak ada penimpaan diam-diam.
-- Observasi lintas anggota dan riwayat pengiriman memakai rujukan pendek
-  (`anggota-xxxxxxxx`); ID pemegang klaim tetap ditampilkan untuk koordinasi
-  operator, sedangkan ID mentah lain tetap di audit Rekam.
-- Pengambilan cadangan mensyaratkan review sudah disetujui, melewati duplikat
-  internal, memakai update bersyarat, dan memasang fence klaim. Review tidak
-  pernah disetujui otomatis oleh pengambilan cadangan.
+- Respons baca tidak memuat identitas anggota; observasi lintas anggota hanya
+  menampilkan jumlah anggota. ID pemegang klaim tetap ditampilkan untuk
+  koordinasi operator, sedangkan ID mentah lain tetap di audit Rekam.
+- Klaim, pengambilan cadangan, dan pencatatan hasil memakai update bersyarat
+  yang memeriksa ulang persetujuan Sidik, status kandidat, duplikat, dan status
+  resmi. Persetujuan yang dicabut di tengah proses langsung memblokir kirim.
+- Pengambilan cadangan mensyaratkan review dan kandidat sudah disetujui,
+  melewati duplikat internal, memakai update bersyarat, dan memasang fence
+  klaim. Review tidak pernah disetujui otomatis oleh pengambilan cadangan.
 
 ## Verifikasi resmi
 
@@ -113,6 +116,17 @@ dan sumber resmi dipaksa dari konfigurasi, bukan dari respons pihak ketiga.
 Data simulasi tidak boleh diimpor sebagai hasil resmi pada profil non-simulasi.
 Impor tidak mengirim kandidat pengganti secara otomatis; kandidat cadangan hanya
 disarankan.
+
+`external_ref` unik per `(sumber, external_ref)`; duplikat dalam satu batch atau
+antar-impor dengan hasil berbeda ditolak, sedangkan pengulangan hasil yang sama
+dianggap idempoten. Status `status_duplikasi` yang tidak disebutkan tidak
+dianggap `tidak_duplikat`; status global yang sudah diketahui tidak dihapus.
+
+**Presedensi status:** duplikat internal yang keras (`duplikat_internal`,
+`duplikat_aturan_kompetisi`) dan duplikat global tetap memblokir antrean, klaim,
+cadangan, dan pengiriman walaupun impor resmi menyatakan `valid`. Hasil internal
+tidak ditimpa diam-diam; operator harus menyelesaikan duplikat tersebut lebih
+dulu. Sebaliknya, status resmi tidak menurunkan status internal.
 
 ## API dan izin
 
@@ -148,9 +162,12 @@ konten, lintas anggota, laporan historis, bobot prioritas, klaim atomik dan
 bersamaan, idempotensi, kirim ganda, status resmi tidak diketahui, API tidak
 berizin, impor resmi, penolakan status implisit, status resmi tidak diturunkan,
 cadangan yang tidak otomatis menyetujui review, ringkasan resmi eksklusif,
-pemaksaan URL/sumber API, pemisahan simulasi, integritas bukti, cadangan, dan
-serialisasi. `test_tilik_sim.py` menguji simulator termasuk penolakan workdir
-berisi DB. Matriks otorisasi memuat router Tilik.
+pemaksaan URL/sumber API, pemisahan simulasi, integritas bukti, cadangan,
+serialisasi, pencabutan persetujuan setelah klaim, TOCTOU kirim final,
+`external_ref` ganda dalam satu batch, presedensi duplikat internal atas status
+`valid`, dan ringkasan `siap_dikirim` yang tidak menghitung kiriman selesai.
+`test_tilik_sim.py` menguji simulator termasuk penolakan workdir berisi DB.
+Matriks otorisasi memuat router Tilik.
 
 ## Sisa batas
 
