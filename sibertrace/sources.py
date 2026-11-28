@@ -5,6 +5,8 @@ wajib mencatat ketentuan penggunaan & kuota; aktivasi eksplisit oleh pengguna.
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -49,34 +51,47 @@ class FileSource(BaseSourceAdapter):
 
     def discover(self, params: dict) -> list[CandidateSeed]:
         content = params.get("content", "")
-        fmt = (params.get("format") or "txt").lower()
+        fmt = params.get("format") or "txt"
+        if not isinstance(content, str) or not isinstance(fmt, str):
+            raise ValueError("konten dan format harus berupa teks")
+        fmt = fmt.lower()
+        if fmt not in ("txt", "csv", "json"):
+            raise ValueError("format harus txt, csv, atau json")
         seeds: list[CandidateSeed] = []
         if fmt == "json":
             try:
                 data = json.loads(content)
             except json.JSONDecodeError:
                 raise ValueError("JSON tidak valid")
-            items = data if isinstance(data, list) else data.get("urls", [])
+            items = data.get("urls") if isinstance(data, dict) else data
+            if not isinstance(items, list):
+                raise ValueError("JSON harus berupa daftar URL atau objek urls berisi daftar")
             for it in items:
                 if isinstance(it, str):
                     seeds.append(CandidateSeed(url=it))
-                elif isinstance(it, dict) and it.get("url"):
-                    seeds.append(CandidateSeed(url=str(it["url"]),
+                elif isinstance(it, dict) and isinstance(it.get("url"), str):
+                    seeds.append(CandidateSeed(url=it["url"],
                                                kategori_andaian=it.get("catatan"),
-                                               catatan=str(it.get("catatan2") or it.get("note") or "")))
+                                                catatan=str(it.get("catatan2") or it.get("note") or "")))
+                else:
+                    raise ValueError("item JSON harus URL teks atau objek dengan url teks")
+        elif fmt == "csv":
+            try:
+                for row in csv.reader(io.StringIO(content), strict=True):
+                    if not row or not row[0].strip() or row[0].lstrip().startswith("#"):
+                        continue
+                    if len(row) > 2:
+                        raise ValueError("CSV hanya menerima kolom URL dan catatan")
+                    seeds.append(CandidateSeed(url=row[0].strip(),
+                                               catatan=row[1].strip() if len(row) == 2 else ""))
+            except csv.Error as e:
+                raise ValueError("CSV tidak valid") from e
         else:
             for line in content.splitlines():
                 line = line.strip()
                 if not line or line.startswith("#"):
                     continue
-                if fmt == "csv":
-                    parts = line.split(",", 1)
-                    url = parts[0].strip()
-                    catatan = parts[1].strip() if len(parts) > 1 else ""
-                    if url:
-                        seeds.append(CandidateSeed(url=url, catatan=catatan))
-                else:
-                    seeds.append(CandidateSeed(url=line))
+                seeds.append(CandidateSeed(url=line))
         return seeds
 
 
@@ -159,13 +174,15 @@ def import_urls(db: Session, urls: list[str], source_id: int | None = None,
             kategori_andaian=kategori_andaian, simulasi=simulasi,
             status="kandidat_baru", catatan=catatan,
         )
-        db.add(cand)
-        if not db.scalar(select(Domain).where(Domain.host == host)):
-            db.add(Domain(host=host))
         try:
-            db.flush()
+            with db.begin_nested():
+                # Query before adding Candidate: autoflush must stay inside
+                # this URL's savepoint, never escape the conflict handler.
+                if not db.scalar(select(Domain).where(Domain.host == host)):
+                    db.add(Domain(host=host))
+                db.add(cand)
+                db.flush()
         except IntegrityError:
-            db.rollback()
             hasil.append({"url": raw, "status": "duplikat", "candidate_id": None,
                           "error": "kunci deduplikasi bentrok (race)"})
             ringkasan["duplikat"] += 1

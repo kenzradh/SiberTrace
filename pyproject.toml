@@ -1,6 +1,6 @@
 [project]
 name = "sibertrace"
-version = "0.1.0"
+version = "0.2.0"
 description = "SiberTrace — mesin investigasi OSINT untuk pemberantasan website ilegal (kompetisi IMPHNEN)"
 requires-python = ">=3.11"
 dependencies = [
@@ -26,7 +26,8 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["sibertrace*"]
+include = ["sibertrace*", "frontend"]
 
 [tool.setuptools.package-data]
-sibertrace = ["data/fixtures/*.json", "alembic/*", "alembic/versions/*"]
+sibertrace = ["alembic.ini", "data/fixtures/*.json", "alembic/*", "alembic/versions/*"]
+frontend = ["*.html", "*.js", "*.css"]

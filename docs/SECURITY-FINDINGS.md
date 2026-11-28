@@ -1,0 +1,32 @@
+# Temuan Keamanan — SiberTrace v0.2
+
+Tanggal **2026-11-28**. Audit belum ditutup. Suite gabungan koordinator terbaru **454 passed in 27.25s**, bukan hasil eksekusi dokumentasi ini. Review independen batch selesai; residual rilis tetap tercatat.
+
+“Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
+
+| Area | Temuan / bukti | Status / residual |
+|---|---|---|
+| ST-001 | Timestamp/profil/mode/pencabutan/kill switch: [RV-004](../.agent/reviews/RV-004.md), [tes mode](../sibertrace/tests/test_mode_lock.py), tes API. | Nilai kill switch rusak tampil aktif (fail-closed) dan berregresi. Expiry/scope izin berjangka belum ditutup. |
+| ST-002 | Output dekompresi dibatasi; rasio byte aktual: [RV-003](../.agent/reviews/RV-003.md), [tes jaringan](../sibertrace/tests/test_network_limits.py). | RED/GREEN tersedia. DNS/read blocking tidak terputus deadline kooperatif; breaker lokal bukan terdistribusi. |
+| ST-003 | Kontrak permission/auth: [tes security](../sibertrace/tests/test_security_controls.py), [matriks endpoint](../sibertrace/tests/test_authorization_matrix.py). | 38 guarded route: anonim/expired/role-denied 401/403. Nama role bukan bukti grant. |
+| ST-004 | Hash teks/path: [RV-001](../.agent/reviews/RV-001.md), [tes pipeline](../sibertrace/tests/test_pipeline.py). Invalidasi: [tes laporan](../sibertrace/tests/test_report_controls.py). | Lifecycle diverifikasi suite; bukti lama tidak otomatis dimigrasi; filesystem TOCTOU tidak terbukti aman. |
+| ST-005 | Approval/profil/claim/status/timestamp: tes laporan. | Anti-reopen, anti-downgrade sent, send claim terfence. Race lintas sesi penutupan belum dibuktikan. |
+| ST-006 | Dua regresi konstruksi provider jaringan gagal sebelum guard: [koordinator](../.agent/coordinator/COMPLETION.md), tes pipeline. | Guard terverifikasi pada skenario ini; tidak ada jaringan nyata. |
+| ST-007 | Origin skema/host/port dan malformed: tes security, [security.py](../sibertrace/security.py), [app.py](../sibertrace/app.py). | Cookie HTTPS Secure berregresi; browser smoke DOM text-only PASS. CSP bukan pengganti escaping; proxy belum diuji. |
+| ST-008 | [RV-002](../.agent/reviews/RV-002.md), tes pipeline, [review fencing](../sibertrace/tests/test_review_fencing.py). | Heartbeat file mtime mencegah job hidup direbut; job basi requeue+finalisasi; claim multiproses. Heartbeat lintas host belum. Lease tidak membatalkan efek luar DB. |
+| P1 impor | Konflik injected/savepoint: [RV-005](../.agent/reviews/RV-005.md), tes pipeline/sources/API. | Regresi tersedia; bukan writer simultan. IntegrityError masih dapat salah dilabeli dedupe. |
+| P1 AI referensi | Kosong/palsu/prefix80+suffix palsu: koordinator, [tes evidence](../sibertrace/tests/test_ai_evidence.py). | Kutipan utuh/confidence menggating skor; kutipan cocok tidak membuktikan klasifikasi benar. |
+| P1 AI budget/provider | [Tes budget](../sibertrace/tests/test_ai_budget.py), [provider](../sibertrace/tests/test_ai_providers.py). | Reservasi thread+spawn, ledger per profil, double-charge fix; provider eksternal tidak diuji, continuity restore belum. |
+| P1 backup | Overwrite/DB kosong: [PR-001](../.agent/tasks/PR-001.md), RV-001, [tes backup](../sibertrace/tests/test_backup.py). | Guard terbatas diterima; file parsial saat I/O failure, kompatibilitas DB dan backup bukti tetap residual. |
+
+## Hipotesis review umum
+
+[Review source-only yang dicatat koordinator](../.agent/coordinator/COMPLETION.md) mengajukan simulasi memanggil AI, budget tanpa reservasi, referensi tidak menggating skor, ekspor tidak mencabut approval, reopen kehilangan unique claim, reviewer mutation tanpa fencing, recovery read-then-write dan CSRF tanpa skema.
+
+Guard simulasi, kutipan palsu, lifecycle, CSRF dan reviewer fencing kini dilaporkan diverifikasi koordinator, hanya untuk skenario regresi terkait. Budget/recovery dan race lain memerlukan penerimaan akhir. Jangan mengubah seluruh daftar menjadi temuan terkonfirmasi atau menutup semuanya karena source berubah.
+
+## Pending
+
+Strict timeout langsung, breaker lintas worker, heartbeat lintas host dan continuity ledger AI saat restore belum selesai. E2E UI review/ekspor penuh, instalasi lock/resolver bersih dan commit/push arsip final belum. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; Mata/Jaring belum diimplementasi.
+
+[Remediasi](REMEDIATION.md) memisahkan fix tersedia dan acceptance tersisa. [Backup/restore](BACKUP-RESTORE.md) tetap prosedur pemulihan proyek.

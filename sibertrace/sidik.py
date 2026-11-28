@@ -48,15 +48,22 @@ def release_candidate(db: Session, cand: Candidate, user_id: int) -> None:
 def transition(db: Session, cand: Candidate, ke: str, alasan: str = "",
                catatan: str = "", user_id: int | None = None,
                mesin: bool = False) -> tuple[bool, str | None]:
-    dari = cand.status
-    if ke not in ALLOWED_TRANSITIONS.get(dari, set()):
-        return False, f"transisi {dari} -> {ke} tidak diizinkan"
-    if not mesin and not (cand.claimed_by == user_id
-                          and cand.claimed_until
-                          and cand.claimed_until > utcnow()):
-        if dari in _NEEDS_CLAIM:
-            return False, "klaim antrean tidak hidup; klaim kandidat dulu"
-    cand.status = ke
+    with db.no_autoflush:
+        dari = cand.status
+        if ke not in ALLOWED_TRANSITIONS.get(dari, set()):
+            return False, f"transisi {dari} -> {ke} tidak diizinkan"
+        stmt = update(Candidate).where(Candidate.id == cand.id, Candidate.status == dari)
+        if not mesin and dari in _NEEDS_CLAIM:
+            if user_id is None:
+                return False, "klaim antrean tidak hidup; klaim kandidat dulu"
+            stmt = stmt.where(Candidate.claimed_by == user_id,
+                              Candidate.claimed_until > utcnow())
+        res = db.execute(stmt.values(status=ke).execution_options(synchronize_session=False))
+        # Drop stale pending edits before a later caller commit can overwrite the winner.
+        if res.rowcount != 1:
+            db.expire(cand)
+            return False, "status atau klaim antrean berubah; muat ulang dan klaim kandidat dulu"
+        db.refresh(cand)
     db.add(Review(candidate_id=cand.id, user_id=user_id, dari_status=dari,
                   ke_status=ke, alasan=alasan[:1000], catatan=catatan[:1000]))
     audit_fn(db, "sidik", "transisi", subjek=f"cand#{cand.id}",

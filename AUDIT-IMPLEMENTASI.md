@@ -1,91 +1,49 @@
-# Audit Implementasi SiberTrace (2026-11-28)
+# Audit Implementasi SiberTrace — v0.2
 
-## Struktur
+Pembaruan **2026-11-28**. **Audit dan rilis belum selesai.** Suite gabungan koordinator terbaru: **454 passed in 27.25s** (run aktual, bukan penjumlahan). Review independen batch selesai; residual rilis masih tercatat. Tugas dokumentasi ini tidak menjalankan tes, aplikasi, Git, jaringan atau AI.
 
-```
-/
-├── sibertrace/
-│   ├── app.py            # FastAPI app + lifespan (alembic + seed + worker)
-│   ├── api.py            # 13 modul, router /api/*
-│   ├── bench.py          # benchmark dataset sintetis
-│   ├── config.py         # Settings (env, pydantic-settings)
-│   ├── db.py             # engine SQLite, FK on, WAL
-│   ├── models.py         # ORM + state machine
-│   ├── urls.py           # validasi URL + dedupe kunci
-│   ├── ssrf.py           # guard fetch (IP publik, redirect, ukuran)
-│   ├── security.py       # sesi, RBAC, rate limit, header
-│   ├── rekam.py          # audit log append-only (trigger)
-│   ├── nalar.py          # klasifikasi hibrida
-│   ├── ai.py             # adapter provider (echo/ollama/deepseek/netra)
-│   ├── sources.py        # adapter sumber (manual/file/fixture) + impor
-│   ├── pipeline.py       # jobs, checkpoint, retry, cancel, pemulihan
-│   ├── sidik.py          # state machine + klaim
-│   ├── seed.py           # inisialisasi DB
-│   ├── deps.py           # get_db/get_user
-│   ├── alembic/          # migrasi
-│   ├── data/fixtures/    # dataset sintetis (23 situs)
-│   └── tests/            # 26 tes (unit/integrasi/API)
-├── frontend/             # SPA static (vanilla JS)
-├── pyproject.toml
-├── README.md  .env.example  .gitignore  CHANGELOG.md
-├── docs/                 # 7 + 3 dokumen rancangan
-└── pyproject.toml
-```
+Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebuild. Workspace merupakan repositori Git; status commit/diff tidak diperiksa di sini. Klaim lama “bukan repositori git”, “26 tes final” dan “semua P0 selesai” dicabut.
 
-## Modul
+## Ledger acceptance penuh
 
-| Modul | File | Status | Tes |
-|---|---|---|---|
-| Kendali | api.py:`/kendali/summary` | OK | test_api |
-| Jelajah | api.py:`/jelajah/*`, sources.py | OK | test_pipeline, manual |
-| Saring | urls.py, pipeline.py (kemiripan) | OK | test_urls |
-| Sisir | pipeline.py:`run_sisir`, ssrf.py | OK | test_pipeline |
-| Jejak | pipeline.py:`run_jejak` | OK | test_pipeline |
-| Nalar | nalar.py | OK | test_benchmark (precision/recall) |
-| Mata | — (deferred) | — | — |
-| Jaring | — (deferred) | — | — |
-| Sidik | sidik.py | OK | test_sidik |
-| Bukti | pipeline.py:`run_bukti` | OK | test_pipeline |
-| Lapor | api.py:`/lapor/*` | OK | test_api |
-| Tameng | security.py, app.py middleware | OK | test_api, login, rate limit |
-| Rekam | rekam.py, api.py:`/rekam/*` | OK | test_api |
+| ID | Acceptance | Status / residual |
+|---|---|---|
+| ST-001 | Profil/mode/izin fail-closed, pencabutan, kill switch konsisten | Matriks profil, timestamp, pencabutan, kill switch fail-closed (nilai rusak tampil aktif) berregresi. Residual: cakupan expiry/scope izin berjangka. |
+| ST-002 | SSRF DNS/IP/redirect, byte/rasio, timeout, isolasi, breaker | Batas dekompresi/rasio/byte, redirect revalidasi, isolasi dan breaker per Settings berregresi. Deadline blocking langsung dan breaker terdistribusi belum. |
+| ST-003 | Seluruh endpoint RBAC, auth/session, matriks otorisasi | Matriks 169 tes mencakup 38 guarded route: anonim/expired/role-denied 401/403. Aksi allowed diuji terpisah; cookie Secure saat HTTPS. |
+| ST-004 | Hash aktual; bukti berubah/hilang mencabut approval/ekspor | Hash konten tersimpan dan path absolut; invalidasi approval/ekspor berregresi; bukti lama tidak direhash. Filesystem race belum dibuktikan. |
+| ST-005 | Satu laporan aktif, idempotensi/konkurensi, ekspor sah | Lifecycle, dedup, anti-reopen, anti-downgrade sent, send claim terfence. Residual: race lintas sesi penutupan belum diuji. |
+| ST-006 | Simulasi tanpa jaringan/AI eksternal; isolasi profil nyata | Guard sebelum konstruksi provider, simulasi/tanpa izin memblokir; ledger budget terpisah per profil. |
+| ST-007 | DOM aman, CSP/header, CSRF, cookie | Origin canonical, CSP/header, DOM text-only (browser smoke), cookie HTTPS Secure. Proxy deployment belum diuji. |
+| ST-008 | Claim job/review atomik, lease/fencing, heartbeat/recovery | Claim UPDATE atomik (multiproses), reviewer fencing, heartbeat file mtime, recovery live/stale dan finalisasi investigasi berregresi. Heartbeat lintas host belum. |
+| P1-IMPORT | Konflik impor mempertahankan baris sebelumnya; input invalid | Savepoint per URL, parser struktural/CSV strict, allowlist format, cap; RV-005 PASS statis. Writer simultan nyata belum diuji. |
+| P1-NALAR | Evaluasi FP/FN dan batas dataset tuning | Rerun offline: TP11 FP0 TN10 FN0, P/R/F1 1.0, 0.62s, RSS 104.4MB. Dataset tuning, bukan pristine holdout. |
+| P1-AI | Provider efektif, budget atomik, timeout, evidence refs | Validasi provider, reservasi penuh durable (thread+spawn), grounding kutipan, double-charge fix. Residual: continuity ledger restore; AI eksternal OFF. |
+| P1-BACKUP | Backup/restore aman, invalid/corrupt, prosedur pemulihan | PR-001, tolak overwrite/DB kosong, roundtrip. Bukan crash-safety penuh atau restore ledger AI. |
+| P1-UI | Detail kandidat terbaca, 13 modul terjaga, E2E | Detail kandidat, 6 halaman, login, impor dan DOM aman lulus browser smoke. E2E UI review/ekspor penuh belum; Mata/Jaring tetap rencana. |
+| P1-INSTALL | Dependency lock, install dan migrasi fresh/upgrade | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS tanpa source asli PASS; versi 0.2.0. Lock registry dan fresh resolver belum. |
+| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch selesai, archive 74 file + manifest + testzip. Commit/push belum; belum competition-ready. |
 
-## Database
+## Pemetaan 13 modul
 
-- 19 tabel SQLAlchemy, Alembic migrasi `9102b9a97943`.
-- FK on, WAL, trigger append-only, checkpoint per job dalam 1 transaksi.
-- Tidak ada drift antara model dan migrasi (drift-check kosong).
-
-## Endpoint API (/api)
-
-| Modul | Metode & Path |
+| Modul | Implementasi / batas |
 |---|---|
-| Auth | POST /auth/login, /auth/logout, GET /auth/me |
-| Kendali | GET /healthz, /kendali/summary |
-| Jelajah | GET /jelajah/sources, POST /jelajah/sources, POST /jelajah/sources/{id}/enable, POST /jelajah/import, GET /jelajah/candidates, POST /jelajah/candidates/{id}/pipeline, GET /jelajah/jobs |
-| Sidik | GET /sidik/queue, POST /sidik/{id}/claim, /release, /transisi |
-| Bukti | GET /bukti, POST /bukti/{id}/verify |
-| Lapor | GET+POST /lapor/reports, GET /lapor/reports/{id}, GET /lapor/reports/{id}/export, POST /lapor/reports/{id}/status |
-| Rekam | GET /rekam/audit, GET /rekam/security-events |
-| Nalar | GET /nalar/providers, POST /nalar/providers/{slug}/enable |
-| Settings | GET/POST /settings |
-| Pipeline | POST /pipeline/process |
+| Kendali | [api.py](sibertrace/api.py): statistik DB; kill switch rusak tampil aktif (fail-closed). |
+| Jelajah | API dan [sources.py](sibertrace/sources.py): sumber/impor/kandidat; konflik injected bukan stress paralel. |
+| Saring | [urls.py](sibertrace/urls.py), pipeline: dedupe kunci dan kemiripan. |
+| Sisir | [ssrf.py](sibertrace/ssrf.py), pipeline: fixture/fetch guard; jaringan nyata tidak diuji. |
+| Jejak | [pipeline.py](sibertrace/pipeline.py): fakta domain fixture, bukan intelijen domain nyata tervalidasi. |
+| Nalar | [nalar.py](sibertrace/nalar.py), [ai.py](sibertrace/ai.py): AI opsional, bukan putusan hukum. |
+| Mata | Dipertahankan dalam rancangan; OCR belum diimplementasi. |
+| Jaring | Dipertahankan dalam rancangan; relasi domain belum diimplementasi. |
+| Sidik | [sidik.py](sibertrace/sidik.py): review manusia/claim/fencing; transisi bersyarat teruji. |
+| Bukti | [integritas.py](sibertrace/integritas.py), pipeline: hash bukan autentisitas sumber. |
+| Lapor | API draf/claim/ekspor/status; pengiriman manual, tanpa submit otomatis. |
+| Tameng | [security.py](sibertrace/security.py), [mode_lock.py](sibertrace/mode_lock.py), middleware; batas proses lokal berlaku. |
+| Rekam | [rekam.py](sibertrace/rekam.py): trigger append-only bukan proteksi dari pemilik file DB. |
 
-## Dependensi
+## Bukti dan batas
 
-Backend: fastapi, uvicorn, sqlalchemy, alembic, pydantic, pydantic-settings, httpx, beautifulsoup4, pytest. Frontend: vanilla (tanpa dependency eksternal).
+[Ledger koordinator](.agent/coordinator/COMPLETION.md), [hasil pengujian](HASIL-PENGUJIAN.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md), [backup/restore](docs/BACKUP-RESTORE.md).
 
-## Pengujian
-
-26 tes (lihat HASIL-PENGUJIAN.md). Benchmark deterministik 0.78s, 108MB RSS peak.
-
-## Git status
-
-Bukan repositori git (workspace bukan git repo). Tidak ada commit.
-
-## Hambatan
-
-- Mata (OCR) dan Jaring (relasi domain) belum diimplementasi — backlog roadmap.
-- Ollama/DeepSeek/Netra: belum diverifikasi di lingkungan nyata (default `none`).
-- Frontend vanilla SEBAGAI pengganti Next.js (strategi yang disepakati: static SPA dimulai 30 Nov).
-- Satu false positive diketahui: `sekolahkeuangan.example` (kategori pinjol_ilegal yang bukan pinjol — sekolah edukasi).
+Review statis bukan reproduksi runtime. RED/GREEN historis berlaku pada snapshot yang disebut, bukan seluruh perubahan terbaru. Jumlah tabel, head migrasi, drift dan hitungan tes final harus berasal dari validasi akhir. Target nyata dan AI eksternal sengaja tidak diuji. Angka performa lama tidak menutup acceptance v0.2.

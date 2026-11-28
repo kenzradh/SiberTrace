@@ -54,17 +54,32 @@ def require_perm(perm: str):
     return dep
 
 
+def _origin_tuple(url: str) -> tuple[str, str, int] | None:
+    # urlsplit strips some control characters; reject them before parsing.
+    if any(ord(char) <= 32 or ord(char) == 127 or char == "\\" for char in url):
+        return None
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.netloc.endswith(":")):
+            return None
+        port = parsed.port
+        return (parsed.scheme, parsed.hostname,
+                port if port is not None else (443 if parsed.scheme == "https" else 80))
+    except ValueError:
+        return None
+
+
 def same_origin(request: Request) -> bool:
     """CSRF: untuk metode yang mengubah data, Origin/Referer harus same-origin."""
     origin = request.headers.get("origin") or request.headers.get("referer")
-    if not origin:
-        return False
-    try:
-        p = urlsplit(origin)
-    except ValueError:
-        return False
     host = request.headers.get("host", "")
-    return p.netloc == host
+    if not origin or not host or any(char in host for char in "/?#\\"):
+        return False
+    source = _origin_tuple(origin)
+    target = _origin_tuple(f"{request.url.scheme}://{host}")
+    return source is not None and target is not None and source == target
 
 
 class RateLimiter:

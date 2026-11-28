@@ -1,0 +1,41 @@
+# Remediasi dan Acceptance — SiberTrace v0.2
+
+Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **454 passed in 27.25s**, suite gabungan aktual; bukan penutupan seluruh scope.
+
+Pembaruan setelah review independen: tiga bug integrasi direproduksi dan diperbaiki
+(double-charge AI, finalisasi investigasi recovery batal, downgrade laporan terkirim).
+Send memakai UPDATE claim/status terfence. Matriks negatif mencakup 38 endpoint.
+Recovery berjalan tiap loop dan heartbeat file mtime mencegah job hidup direbut;
+job basi di-requeue. Klaim job dan budget diuji empat proses spawn. Cookie HTTPS
+Secure dan summary kill switch rusak punya regresi.
+Browser smoke login/enam halaman/impor/payload literal PASS; E2E UI penuh belum.
+Build wheel dan smoke migrasi/seed/frontend tanpa source asli PASS; lock dan
+resolver install bersih belum. Benchmark ulang tersedia di `PERFORMA.md`.
+Ledger AI terpisah wajib dipertahankan saat restore; restore terpadu belum ada.
+
+| Scope | Bukti sebelum/sesudah | Perubahan tersedia | Acceptance tersisa |
+|---|---|---|---|
+| ST-001 | [RV-004](../.agent/reviews/RV-004.md) | Timestamp/jadwal, matriks profil, pencabutan, kill switch fail-closed. | Expiry/scope izin, timestamp masa depan, tampilan nilai rusak. |
+| ST-002 | [RV-003](../.agent/reviews/RV-003.md) | Output dekompresi dibatasi sebelum append, rasio byte aktual, deadline kooperatif, breaker per Settings. | Hard deadline operasi blocking; breaker atomik lintas worker/persisten dan reset. Jalur isolated masih batas total+5 detik. |
+| ST-003 | [Matriks](AUTHORIZATION.md), [tes security](../sibertrace/tests/test_security_controls.py) | Auth/session, literal permission, unknown role tanpa grant. | Uji negatif seluruh endpoint, expiry/logout dan deployment final. |
+| ST-004 | [RV-001](../.agent/reviews/RV-001.md), [tes laporan](../sibertrace/tests/test_report_controls.py) | Hash konten tersimpan, path, invalidasi approval/ekspor. | Review independen dan kebijakan bukti lama/hilang; jangan rewrite diam-diam. Filesystem race belum dibuktikan. |
+| ST-005 | Tes laporan | Approval/profil/claim hidup, larangan reopen terminal, timestamp. | Review akhir, idempotensi dan race writer simultan; cek partial send/unique claim. |
+| ST-006 | [Koordinator](../.agent/coordinator/COMPLETION.md), [tes pipeline](../sibertrace/tests/test_pipeline.py) | Guard sebelum konstruksi provider jaringan dan pembatas profil simulasi. | Matriks seluruh jalur simulasi/impor/ekspor dan review final, tetap offline. |
+| ST-007 | Tes security | Origin skema/host/port, malformed origin, header/CSP dan fix DOM inti. | E2E browser, output tidak tepercaya, cookie HTTPS dan konfigurasi proxy. |
+| ST-008 | [RV-002](../.agent/reviews/RV-002.md), [tes pipeline](../sibertrace/tests/test_pipeline.py) | UPDATE bersyarat owner/status, heartbeat file mtime, recovery tiap loop, finalisasi investigasi, reviewer fencing, claim multiproses. | Heartbeat lintas host/NFS belum; recovery memakai mtime lokal. |
+| P1-IMPORT | [RV-005](../.agent/reviews/RV-005.md) | Savepoint per URL, validasi struktur/format/batas impor. | Klasifikasi constraint failure dan writer simultan; csv.reader tidak dijamin menolak NUL. |
+| P1-AI | [Evidence](../sibertrace/tests/test_ai_evidence.py), [budget](../sibertrace/tests/test_ai_budget.py), [provider](../sibertrace/tests/test_ai_providers.py) | Kutipan utuh/confidence/guard simulasi; reservasi dan batas provider memiliki tes. | Review budget/provider/timeout gabungan dan suite final. AI eksternal tidak diuji tanpa otorisasi terpisah. |
+| P1-BACKUP | [PR-001](../.agent/tasks/PR-001.md), [prosedur](BACKUP-RESTORE.md) | Exclusive create, penolakan DB kosong/same-path, roundtrip. | File parsial, bukti terpisah, profil/skema/izin restore; bukan crash-safety penuh. |
+| P1-NALAR | [Benchmark](../sibertrace/bench.py) | Evaluasi fixture sintetis/deterministik. | Rerun final, FP/FN dan batas tuning; bukan pristine holdout atau validasi dunia nyata. |
+| P1-UI | [Audit modul](../AUDIT-IMPLEMENTASI.md) | SPA inti/detail kandidat; 13 modul terjaga. | E2E reproducible; Mata/Jaring tetap direncanakan, tidak dihitung selesai. |
+| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS PASS; versi 0.2.0. | Lock registry portable, fresh pip resolver, Python minimum dan upgrade drift belum. |
+
+## Urutan penutupan
+
+1. Koordinator menyatukan perubahan paralel dan mencatat suite aktual, tanpa menjumlahkan hitungan parsial.
+2. Reviewer independen memeriksa delta terbaru beserta regresi; hipotesis tetap hipotesis sampai dibuktikan.
+3. Selesaikan acceptance offline; tampilkan blocker strict timeout, breaker terdistribusi dan heartbeat secara eksplisit.
+4. Validasi instalasi/migrasi, browser dan benchmark; perbarui hasil hanya dari output final.
+5. Inspeksi arsip allowlist, manifest/hash dan kebocoran data. Jangan sebut rilis selesai selama acceptance wajib pending.
+
+Pemulihan mengikuti [BACKUP-RESTORE](BACKUP-RESTORE.md). Jangan restore ke DB aktif, menimpa bukti lama atau menghapus artefak audit agar tes hijau.

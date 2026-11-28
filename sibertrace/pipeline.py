@@ -11,8 +11,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import uuid
 from datetime import datetime, time, timedelta
+from pathlib import Path
 
 from bs4 import BeautifulSoup
 from sqlalchemy import case, func, or_, select, update
@@ -171,7 +173,8 @@ def _ai_daily_tokens(db: Session) -> int:
     start = datetime.combine(utcnow().date(), time.min)
     rows = db.scalars(select(AIAnalysis).where(
         AIAnalysis.created_at >= start)).all()
-    return sum((r.token_in or 0) + (r.token_out or 0) for r in rows)
+    return sum((r.token_in or 0) + (r.token_out or 0) for r in rows
+               if r.prompt_version != "v1-reserved")
 
 
 def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) -> dict:
@@ -195,7 +198,12 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
         zona = settings.ai_min_deterministic_score <= deterministik.total \
             <= settings.ai_max_deterministic_score
         budget_ok = _ai_daily_tokens(db) < settings.ai_daily_token_budget
-        if prov_row is None or not prov_row.enabled or not prov_row.available:
+        if provider_slug not in ("none", "echo") and (
+                cand.simulasi or current_mode(db, settings.profile) == "simulasi"
+                or not mode_lock.network_allowed(db, settings.profile)):
+            ai_dict = {"status": "diabaikan", "provider": provider_slug,
+                       "alasan": "AI jaringan dilarang pada simulasi atau tanpa izin jaringan"}
+        elif prov_row is None or not prov_row.enabled or not prov_row.available:
             ai_dict = {"status": "diabaikan", "provider": provider_slug,
                        "alasan": "provider nonaktif/tidak tersedia"}
         elif not budget_ok:
@@ -206,24 +214,39 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
                        "alasan": "skor deterministik di luar zona abu-abu (hemat biaya)"}
         else:
             from .ai import get_provider
-            provider = get_provider(provider_slug, settings)
+            from .ai_budget import reserve_daily_tokens
+            # ponytail: conservative admission units, not verified vendor billing;
+            # charge full reservation even timeout/rollback, never refund.
+            reserved = 2 * settings.ai_max_chars * 4 + 4096 + settings.ai_max_output_tokens
             try:
-                res = provider.classify(data.get("judul", ""), data.get("teks", ""),
-                                        max_chars=settings.ai_max_chars)
-                ai_dict = res.as_dict()
+                charged = reserve_daily_tokens(
+                    settings.db_path.with_suffix(".ai-budget.sqlite3"), amount=reserved,
+                    limit=max(0, settings.ai_daily_token_budget - _ai_daily_tokens(db)))
+                if charged is None:
+                    ai_dict = {"status": "diabaikan", "provider": provider_slug,
+                               "alasan": "anggaran tidak cukup untuk reservasi penuh"}
+                else:
+                    provider = get_provider(provider_slug, settings)
+                    res = provider.classify(data.get("judul", ""), data.get("teks", ""),
+                                            max_chars=settings.ai_max_chars)
+                    ai_dict = res.as_dict()
+                    ai_dict["reserved_tokens"] = reserved
+                    ai_dict["daily_charged"] = charged
             except Exception as e:  # noqa: BLE001
                 ai_dict = {"status": "error", "provider": provider_slug,
                            "alasan": f"error provider: {e}"}
             # ST P1: validasi referensi bukti AI terhadap teks aktual.
             if ai_dict.get("status") == "sukses":
                 teks = (data.get("teks") or "").lower()
-                valid = [x for x in ai_dict.get("evidence", [])
-                         if x and x.lower()[:80] in teks]
+                refs = ai_dict.get("evidence", [])
+                valid = [x for x in refs if isinstance(x, str) and x.strip()
+                         and x.lower() in teks] if isinstance(refs, list) else []
                 ai_dict["evidence"] = valid
                 ai_dict["evidence_valid"] = len(valid)
         db.add(AIAnalysis(
             candidate_id=cand.id, provider=provider_slug,
-            model=(ai_dict or {}).get("model", ""), prompt_version="v1",
+            model=(ai_dict or {}).get("model", ""),
+            prompt_version="v1-reserved" if (ai_dict or {}).get("reserved_tokens") else "v1",
             input_hash=hashlib.sha256((data.get("teks", "")[:4000]).encode()).hexdigest(),
             status=(ai_dict or {}).get("status", "diabaikan"),
             kategori=(ai_dict or {}).get("kategori"),
@@ -452,21 +475,66 @@ def _claim_next_job(db: Session, worker_id: str, lease_s: int) -> Job | None:
     return db.get(Job, jid)
 
 
+class _Heartbeat:
+    """Liveness file selama stage panjang, tanpa menulis DB di tengah transaksi.
+
+    SQLite hanya mengizinkan satu writer; heartbeat DB dari koneksi lain akan
+    mengunci stage. File mtime dibaca recovery untuk memperpanjang lease job
+    yang masih hidup di proses lain.
+    """
+
+    def __init__(self, job_id: int, worker_id: str, lease_s: int, directory):
+        self.job_id = job_id
+        self.worker_id = worker_id
+        self.lease_s = lease_s
+        self.path = (Path(directory) / f"job_{job_id}") if directory else None
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        interval = max(0.1, min(self.lease_s / 3, 30))
+        while not self.stop.wait(interval):
+            try:
+                self.path.touch()
+            except OSError:
+                pass
+
+    def __enter__(self):
+        if self.path is not None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.touch()
+            self.thread.start()
+        return self
+
+    def __exit__(self, *_exc):
+        self.stop.set()
+        if self.thread.is_alive():
+            self.thread.join(timeout=2)
+        if self.path is not None:
+            try:
+                self.path.unlink()
+            except OSError:
+                pass
+
+
 def _process_one(db: Session, settings, fixtures: dict, worker_id: str) -> bool:
     job = _claim_next_job(db, worker_id, settings.job_lease_seconds)
     if job is None:
         return False
     jid = job.id
-    lease_until = job.lease_until
-    ownership = (Job.id == jid, Job.status == "berjalan",
-                 Job.lease_owner == worker_id, Job.lease_until == lease_until)
+    ownership = (Job.id == jid, Job.status == "berjalan", Job.lease_owner == worker_id)
+    heartbeat = _Heartbeat(jid, worker_id, settings.job_lease_seconds,
+                           Path(settings.data_dir) / "heartbeats")
     try:
         with db.begin_nested():
-            _STAGE_FUNCS[job.stage](db, db.get(Candidate, job.candidate_id), job,
-                                    settings, fixtures)
+            with heartbeat:
+                _STAGE_FUNCS[job.stage](db, db.get(Candidate, job.candidate_id), job,
+                                        settings, fixtures)
             with db.no_autoflush:
-                result = db.execute(update(Job).where(
-                    *ownership, Job.lease_until > utcnow()).values(
+                result = db.execute(update(Job).where(*ownership).values(
                     status=case((Job.cancel_requested.is_(True), "dibatalkan"),
                                 else_="selesai"),
                     heartbeat_at=utcnow(), lease_owner=None, lease_until=None,
@@ -481,8 +549,7 @@ def _process_one(db: Session, settings, fixtures: dict, worker_id: str) -> bool:
         db.rollback()
         # Acquire a fenced write before changing retry state. A stale worker
         # must neither overwrite another owner nor commit its stage writes.
-        result = db.execute(update(Job).where(
-            *ownership, Job.lease_until > utcnow()).values(
+        result = db.execute(update(Job).where(*ownership).values(
             heartbeat_at=utcnow()).execution_options(synchronize_session=False))
         if result.rowcount != 1:
             db.rollback()
@@ -582,21 +649,49 @@ def cancel_pipeline(db: Session, candidate_id: int, user_id: int | None = None) 
     return n
 
 
-def recover_orphans(db: Session, now=None) -> int:
-    """Pulihkan hanya job berjalan yang lease-nya kedaluwarsa (bukan worker aktif)."""
+def recover_orphans(db: Session, now=None, heartbeat_dir=None, lease_s: int = 180) -> int:
+    """Pulihkan job berjalan yang lease-nya kedaluwarsa dan heartbeat-nya basi."""
     now = now or utcnow()
-    n = 0
-    for j in db.scalars(select(Job).where(
-            Job.status == "berjalan",
-            or_(Job.lease_until.is_(None), Job.lease_until < now))).all():
-        j.status = "antrian"
-        j.next_retry_at = None
-        j.lease_owner = None
-        j.lease_until = None
-        n += 1
+    expired_ids = []
+    live_ids = []
+    rows = db.execute(select(Job.id, Job.lease_owner).where(
+        Job.status == "berjalan",
+        or_(Job.lease_until.is_(None), Job.lease_until <= now),
+    )).all()
+    for job_id, owner in rows:
+        fresh = False
+        if heartbeat_dir is not None:
+            path = Path(heartbeat_dir) / f"job_{job_id}"
+            try:
+                fresh = path.exists() and path.stat().st_mtime >= datetime.now().timestamp() - lease_s
+            except OSError:
+                fresh = False
+        (live_ids if fresh else expired_ids).append((job_id, owner))
+    if live_ids:
+        for job_id, owner in live_ids:
+            db.execute(update(Job).where(
+                Job.id == job_id, Job.status == "berjalan", Job.lease_owner == owner,
+            ).values(lease_until=now + timedelta(seconds=lease_s),
+                     heartbeat_at=now).execution_options(synchronize_session=False))
+        db.commit()
+    result = db.execute(update(Job).where(
+        Job.id.in_([job_id for job_id, _ in expired_ids]),
+        Job.status == "berjalan",
+        or_(Job.lease_until.is_(None), Job.lease_until <= now),
+    ).values(
+        status=case((Job.cancel_requested.is_(True), "dibatalkan"), else_="antrian"),
+        selesai=case((Job.cancel_requested.is_(True), now), else_=None),
+        next_retry_at=None, lease_owner=None, lease_until=None,
+    ).execution_options(synchronize_session=False))
+    n = result.rowcount
     if n:
         audit_fn(db, "pipeline", "pemulihan_yatim", subjek="worker",
-                 detail={"jobs": n})
+                  detail={"jobs": n})
+        db.flush()
+        db.expire_all()
+        for inv in db.scalars(select(Investigation).where(
+                Investigation.status.not_in(_TERMINAL))).all():
+            _maybe_finalize(db, inv)
         db.commit()
     return n
 
@@ -611,6 +706,9 @@ def worker_loop(app) -> None:
             await asyncio.sleep(1.0)
             try:
                 with app.state.session_factory() as db:
+                    recover_orphans(
+                        db, heartbeat_dir=Path(app.state.settings.data_dir) / "heartbeats",
+                        lease_s=app.state.settings.job_lease_seconds)
                     process_jobs_once(db, app.state.settings,
                                       limit=app.state.settings.pipeline_concurrency,
                                       worker_id=worker_id)

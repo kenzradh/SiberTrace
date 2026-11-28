@@ -4,7 +4,10 @@ Konteks: pendaftaran tim ditutup **4 Des 00.00 WIB**; jendela submit **5 Des
 00.00 → 6 Des 00.00 WIB** (24 jam). Setiap hari punya acceptance criteria;
 "selesai" = kode tersedia + tes lulus + hasil nyata dicatat.
 
-## P0 — wajib kompetisi (langsung memengaruhi poin)
+Jadwal di bawah merupakan rencana, bukan bukti verifikasi aturan panitia atau
+izin jaringan. Status audit aktual: `REMEDIATION.md`; rilis belum diterima penuh.
+
+## P0 — target kompetisi (langsung memengaruhi poin)
 
 | Hari | Item | Acceptance criteria |
 |---|---|---|
@@ -13,7 +16,7 @@ Konteks: pendaftaran tim ditutup **4 Des 00.00 WIB**; jendela submit **5 Des
 | 29 Nov (S-6) | Nalar: dataset sintetis ≥24, benchmark precision/recall/F1/FPR nyata; tuning aturan | angka di PERFORMA.md dari run; false positive kategori netral < 20% |
 | 29 Nov (S-6) | Jelajah: impor CSV/TXT/JSON + manual + SourceGate; Sidik: antrean+klaim review | impor 500 URL <2 dtk; dua reviewer tidak melihat klaim sama |
 | 30 Nov (S-5) | Lapor: draf, cek kelengkapan bukti, ekspor TXT/CSV/JSON, status internal vs resmi; Mata OCR (Tesseract) bila tersedia | ekspor memuat provenance+hash; OCR fixture memuat teks terbaca |
-| 30 Nov (S-5) | Frontend inti (Next.js): Kendali, daftar kandidat (filter/pager), detail+pipeline, Sidik review, Bukti, Lapor | alur impor→review→ekspor jalan di browser; tanpa tombol mati |
+| 30 Nov (S-5) | Frontend inti (Vanilla JS): Kendali, daftar kandidat, detail, Sidik review, Bukti, Lapor | alur impor/review/ekspor jalan di browser; pager dan seluruh kontrol API belum diklaim tersedia |
 | 1 Des (S-4) | Jejak (RDAP fixture), Jaring (cytoscape dasar), multi-pengguna tim (role+klaim) | relasi domain tampil dengan jenis+sumber+keyakinan |
 | 2 Des (S-3) | E2E (Playwright), keamanan (SSRF guard tes, audit log), performa pipeline 100 kandidat | tes E2E hijau; 100 kandidat <10 menit |
 | 3 Des (S-2) | **Bank kandidat nyata**: kurasi dari daftar resmi (BI/OJK/Komdigi) + manual → target ≥200 kandidat berlabel, semua lewat pipeline | 200 kandidat ter-pipeline, ≥80 lolos Nalar, bukti lengkap |
@@ -42,3 +45,11 @@ Konteks: pendaftaran tim ditutup **4 Des 00.00 WIB**; jendela submit **5 Des
 ## Log keputusan
 
 - 28 Nov: urutan P0 ditetapkan; frontend setelah engine (prinsip: tampilan kemudian). Frontend inti masuk 30 Nov, bukan 28 Nov, agar engine teruji lebih dulu.
+- 28 Nov audit: pertahankan Python/FastAPI + Vanilla JS; tanpa rebuild Next.js.
+  Mata OCR dan Jaring tetap nama modul terencana, belum runnable. Jejak nyata
+  belum live RDAP/TLS; Saring similarity baru exact title hash, bukan SimHash.
+- 28 Nov audit: benchmark ulang 21 contoh tuning sintetis, bukan target >=24
+  terpenuhi otomatis. AI eksternal dan bank kandidat nyata tidak diaktifkan.
+- 28 Nov audit: backup/restore manual tersedia; otomatisasi backup bukan
+  acceptance yang sudah dibuktikan. Heartbeat, browser E2E, dependency lock,
+  review akhir dan archive masih menjadi gerbang rilis terbuka.

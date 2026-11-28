@@ -10,6 +10,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
+from typing import Annotated
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -31,7 +32,7 @@ class AIResultModel(BaseModel):
     kategori: str = Field(min_length=1, max_length=48)
     keyakinan: float = Field(ge=0.0, le=1.0)
     alasan: str = ""
-    evidence: list[str] = Field(default_factory=list)
+    evidence: list[Annotated[str, Field(max_length=200)]] = Field(default_factory=list, max_length=8)
 
 
 @dataclass
@@ -67,15 +68,11 @@ def _parse_json_block(s: str) -> dict:
 
 
 def validate_ai_payload(raw: dict) -> dict:
-    """Validasi skema keluaran AI; melempar ValidationError jika tidak sesuai."""
-    m = AIResultModel(**{
-        "kategori": str(raw.get("kategori", "")),
-        "keyakinan": float(raw.get("keyakinan", 0)),
-        "alasan": str(raw.get("alasan", ""))[:1000],
-        "evidence": [str(x)[:200] for x in (raw.get("evidence") or [])][:8],
-    })
+    """Validasi keluaran AI tanpa mengubah kutipan; gagal dengan ValueError."""
+    m = AIResultModel.model_validate(raw, strict=True)
     if m.kategori.lower() not in ALL_CATEGORIES:
-        raise ValidationError(f"kategori '{m.kategori}' tidak dikenal", error_dict={})
+        raise ValueError(f"kategori '{m.kategori}' tidak dikenal")
+    m.alasan = m.alasan[:1000]
     return m.model_dump()
 
 
@@ -96,7 +93,8 @@ class BaseProvider:
 
     # util bersama
     def _prepare(self, title: str, text: str, max_chars: int) -> tuple[str, str]:
-        user = f"JUDUL WEBSITE: {title}\n\nTEKS WEBSITE:\n<<<\n{text[:max_chars]}\n>>>"
+        max_chars = max(0, max_chars)
+        user = f"JUDUL WEBSITE: {title[:max_chars]}\n\nTEKS WEBSITE:\n<<<\n{text[:max_chars]}\n>>>"
         return user, hashlib.sha256(user.encode()).hexdigest()
 
 
@@ -109,6 +107,8 @@ class EchoProvider(BaseProvider):
 
     def classify(self, title: str, text: str, max_chars: int = 4000) -> AIResult:
         from .nalar import ILLEGAL_TABLES, _raw_score
+        max_chars = max(0, max_chars)
+        title, text = title[:max_chars], text[:max_chars]
         norm = f"{title} {text}".lower()
         raws = {cat: _raw_score(norm, t) for cat, t in ILLEGAL_TABLES.items()}
         cat = max(raws, key=raws.get)
@@ -116,18 +116,27 @@ class EchoProvider(BaseProvider):
         if raw < 25:
             cat = "netral"
         key = 0.55 if cat == "netral" else min(0.9, 0.3 + raw / 150)
+        evidence = []
+        for phrase in ILLEGAL_TABLES.get(cat, {}):
+            match = re.search(re.escape(phrase), text, re.IGNORECASE)
+            if match:
+                evidence.append(match.group(0))
+            if len(evidence) == 8:
+                break
         return AIResult(status="sukses", provider=self.slug, model="echo-rules",
                          kategori=cat, keyakinan=key,
                          alasan="mimikri aturan offline (bukan model nyata)",
-                         evidence=[f"bobot kategori {cat}={raw}"],
+                         evidence=evidence,
                          token_in=len(text) // 4, token_out=40)
 
 
 class OllamaProvider(BaseProvider):
     slug, nama, tipe = "ollama", "Ollama (lokal)", "lokal"
 
-    def __init__(self, url: str, model: str, timeout: float = 120.0):
+    def __init__(self, url: str, model: str, timeout: float = 120.0,
+                 max_output_tokens: int = 256):
         self.url, self.model, self.timeout = url.rstrip("/"), model, timeout
+        self.max_output_tokens = max_output_tokens
 
     def classify(self, title: str, text: str, max_chars: int = 4000) -> AIResult:
         import httpx
@@ -139,8 +148,8 @@ class OllamaProvider(BaseProvider):
                 "messages": [{"role": "system", "content": _SYSTEM_PROMPT},
                              {"role": "user", "content": user}],
                 "stream": False, "format": "json",
-                "options": {"temperature": 0},
-            }, timeout=self.timeout)
+                "options": {"temperature": 0, "num_predict": self.max_output_tokens},
+            }, timeout=self.timeout, trust_env=False)
             r.raise_for_status()
             data = r.json()
             content = (data.get("message") or {}).get("content") or "{}"
@@ -165,8 +174,10 @@ class OllamaProvider(BaseProvider):
 class DeepSeekProvider(BaseProvider):
     slug, nama, tipe = "deepseek", "DeepSeek (API)", "api"
 
-    def __init__(self, base_url: str, model: str, api_key: str, timeout: float = 60.0):
+    def __init__(self, base_url: str, model: str, api_key: str, timeout: float = 60.0,
+                 max_output_tokens: int = 256):
         self.base_url, self.model, self.api_key, self.timeout = base_url.rstrip("/"), model, api_key, timeout
+        self.max_output_tokens = max_output_tokens
 
     def available(self) -> bool:
         return bool(self.api_key)
@@ -182,8 +193,8 @@ class DeepSeekProvider(BaseProvider):
                                  "messages": [{"role": "system", "content": _SYSTEM_PROMPT},
                                                {"role": "user", "content": user}],
                                  "response_format": {"type": "json_object"},
-                                 "temperature": 0},
-                           timeout=self.timeout)
+                                  "temperature": 0, "max_tokens": self.max_output_tokens},
+                           timeout=self.timeout, trust_env=False)
             r.raise_for_status()
             data = r.json()
             content = (data.get("choices") or [{}])[0].get("message", {}).get("content") or "{}"
@@ -226,11 +237,15 @@ def get_provider(slug: str, settings):
     if s == "echo":
         return EchoProvider()
     if s == "ollama":
-        return OllamaProvider(settings.ollama_url, settings.ollama_model)
+        return OllamaProvider(settings.ollama_url, settings.ollama_model,
+                              timeout=min(settings.timeout_s, settings.max_total_seconds),
+                              max_output_tokens=settings.ai_max_output_tokens)
     if s == "deepseek":
         import os
         return DeepSeekProvider(settings.deepseek_base_url, settings.deepseek_model,
-                                os.environ.get(settings.deepseek_api_key_env, ""))
+                                os.environ.get(settings.deepseek_api_key_env, ""),
+                                timeout=min(settings.timeout_s, settings.max_total_seconds),
+                                max_output_tokens=settings.ai_max_output_tokens)
     if s == "netra":
         return NetraProvider()
     raise AIProviderError(f"provider AI tidak dikenal: {slug}")

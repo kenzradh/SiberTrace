@@ -38,6 +38,48 @@ def test_healthz(app_client):
         assert r.json()["ok"] is True
 
 
+def test_https_login_cookie_is_secure(app_client):
+    from fastapi.testclient import TestClient
+    app, settings = app_client
+    with TestClient(app, base_url="https://testserver") as client:
+        password = settings.credentials_path.read_text().split("\n")[1].split()[1]
+        response = client.post("/api/auth/login", json={"username": "admin", "password": password})
+        assert response.status_code == 200
+        assert "; secure" in response.headers["set-cookie"].lower()
+
+
+def test_summary_reports_invalid_kill_switch_as_enabled(app_client):
+    from fastapi.testclient import TestClient
+    from sibertrace.models import SystemSetting
+    app, settings = app_client
+    with TestClient(app) as client:
+        password = settings.credentials_path.read_text().split("\n")[1].split()[1]
+        client.post("/api/auth/login", json={"username": "admin", "password": password})
+        with app.state.session_factory() as db:
+            db.get(SystemSetting, "network_kill_switch").value = "invalid"
+            db.commit()
+        response = client.get("/api/kendali/summary")
+        assert response.status_code == 200
+        assert response.json()["network_kill_switch"] is True
+
+
+@pytest.mark.parametrize("payload", [
+    {"content": 42}, {"content": {"x": 1}},
+    {"content": "\n".join(["https://fixture.example/"] * 1001)},
+    {"urls": ""}, {"urls": [], "source_id": "bad"},
+])
+def test_import_malformed_payload_returns_400(app_client, payload):
+    from fastapi.testclient import TestClient
+    app, settings = app_client
+    with TestClient(app) as client:
+        pw = settings.credentials_path.read_text().split("\n")[1].split()[1]
+        response = client.post("/api/auth/login", json={"username": "admin", "password": pw})
+        assert response.status_code == 200
+        response = client.post("/api/jelajah/import", json=payload,
+                               headers={"Origin": "http://testserver"})
+        assert response.status_code == 400
+
+
 def test_rekam_append_only(app_client):
     from fastapi.testclient import TestClient
     from sqlalchemy import select

@@ -74,7 +74,7 @@ def login(request: Request, payload: dict, db: Session = Depends(get_db)):
     resp = Response(json.dumps({"username": user.username, "role": user.role}))
     resp.media_type = "application/json"
     resp.set_cookie(COOKIE_NAME, row.id, max_age=int(SESSION_TTL.total_seconds()),
-                    httponly=True, samesite="lax")
+                    httponly=True, samesite="lax", secure=request.url.scheme == "https")
     return resp
 
 
@@ -151,7 +151,7 @@ def kendali_summary(request: Request, db: Session = Depends(get_db),
         "mode": mode,
         "profile": profile,
         "mode_persyaratan": mode_lock.requirements(db, "kompetisi"),
-        "network_kill_switch": kill.value == "true" if kill else True,
+        "network_kill_switch": kill.value != "false" if kill else True,
         "kandidat": {"total": total, "per_status": per_status,
                      "per_kategori": per_kategori, "per_risiko": per_risiko,
                      "terindikasi_ilegal": n_ilegal, "duplikat": dup},
@@ -226,10 +226,15 @@ def jelajah_import(payload: dict, request: Request, db: Session = Depends(get_db
         reqs = mode_lock.requirements(db, "investigasi")
         if not reqs["izin_sumber"]:
             raise HTTPException(403, "izin sumber data belum diberikan untuk profil ini")
-    urls = payload.get("urls") or []
+    urls = payload.get("urls", [])
     if not isinstance(urls, list) or len(urls) > 1000:
         raise HTTPException(400, "urls harus daftar maksimal 1000")
     content = payload.get("content")
+    if content is not None and not isinstance(content, str):
+        raise HTTPException(400, "content harus berupa teks")
+    source_id = payload.get("source_id")
+    if source_id is not None and (type(source_id) is not int or source_id <= 0):
+        raise HTTPException(400, "source_id harus bilangan bulat positif")
     if content:
         if len(content) > request.app.state.settings.max_body_bytes:
             raise HTTPException(413, "konten melebihi batas ukuran")
@@ -240,7 +245,9 @@ def jelajah_import(payload: dict, request: Request, db: Session = Depends(get_db
         except ValueError as e:
             raise HTTPException(400, str(e))
         urls = [s.url for s in seeds]
-    return import_urls(db, urls, source_id=payload.get("source_id"),
+    if len(urls) > 1000:
+        raise HTTPException(400, "urls harus daftar maksimal 1000")
+    return import_urls(db, urls, source_id=source_id,
                        kategori_andaian=payload.get("kategori_andaian"),
                        catatan=str(payload.get("catatan", ""))[:500],
                        simulasi=(profile == "simulasi"), user_id=user.id,
@@ -526,6 +533,40 @@ def _active_report_conflicts(db: Session, candidate_ids: list[int],
     return [x for x in db.scalars(stmt).all()]
 
 
+def _validate_report(db: Session, r: Report, request: Request, user: User,
+                     *, sending: bool = False) -> None:
+    reasons = []
+    allowed = {"disetujui_dilaporkan"}
+    if r.status in ("dikirim_manual", "tutup"):
+        allowed.add("sudah_dilaporkan")
+    if not r.items:
+        reasons.append("laporan tidak memiliki item")
+    for it in r.items:
+        c = db.get(Candidate, it.candidate_id)
+        if c is None:
+            reasons.append(f"kandidat#{it.candidate_id} tidak ditemukan")
+            continue
+        if c.status not in allowed:
+            reasons.append(f"kandidat#{c.id} belum disetujui/tidak layak")
+        if c.simulasi and request.app.state.settings.profile != "simulasi":
+            reasons.append(f"kandidat#{c.id} simulasi tidak sesuai profil")
+        if sending and not it.active_claim:
+            reasons.append(f"kandidat#{c.id} tidak memiliki klaim laporan aktif")
+        check = integritas.verify_candidate(db, c, user_id=user.id,
+                                            data_dir=_data_dir(request))
+        if not check["layak"]:
+            integritas.revoke_if_invalid(db, c, user_id=user.id,
+                                         data_dir=_data_dir(request))
+            reasons.extend(f"kandidat#{c.id}: {reason}" for reason in check["alasan"])
+    if reasons:
+        from .rekam import audit
+        audit(db, "lapor", "kirim_ditolak" if sending else "ekspor_ditolak",
+              subjek=f"report#{r.id}", detail={"alasan": reasons}, user_id=user.id)
+        # Persist integrity checks/revocations, never partial report/send changes.
+        db.commit()
+        raise HTTPException(409, "; ".join(reasons))
+
+
 @router.get("/lapor/reports")
 def lapor_list(status: str | None = None, db: Session = Depends(get_db),
                user: User = Depends(require_perm("lapor:read"))):
@@ -537,7 +578,7 @@ def lapor_list(status: str | None = None, db: Session = Depends(get_db),
         {"id": r.id, "judul": r.judul, "status": r.status, "status_resmi": r.status_resmi,
          "jumlah_item": len(r.items), "claimed_by": r.claimed_by,
          "dibuat_at": r.dibuat_at.isoformat() if r.dibuat_at else None,
-         "dikirim_at": r.kirim_at.isoformat() if r.kirim_at else None} for r in rows]}
+          "dikirim_at": r.dikirim_at.isoformat() if r.dikirim_at else None} for r in rows]}
 
 
 @router.post("/lapor/reports")
@@ -647,22 +688,11 @@ def lapor_export(report_id: int, request: Request, format: str = "txt",
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
+    _validate_report(db, r, request, user)
     rows = []
     simulasi_any = False
     for it in sorted(r.items, key=lambda x: x.urutan):
         c = db.get(Candidate, it.candidate_id)
-        if c is None:
-            continue
-        check = integritas.verify_candidate(db, c, user_id=user.id,
-                                            data_dir=_data_dir(request))
-        if not check["layak"]:
-            from .rekam import audit
-            audit(db, "lapor", "ekspor_ditolak", subjek=f"report#{r.id}",
-                  detail={"candidate_id": c.id, "alasan": check["alasan"]},
-                  user_id=user.id)
-            db.commit()
-            raise HTTPException(409, "bukti berubah/tidak layak; periksa ulang: "
-                                + "; ".join(check["alasan"]))
         risk = _latest_risk(db, it.candidate_id)
         evs = db.scalars(select(Evidence).where(Evidence.candidate_id == it.candidate_id)).all()
         simulasi_any = simulasi_any or c.simulasi
@@ -710,20 +740,42 @@ def lapor_export(report_id: int, request: Request, format: str = "txt",
 
 
 @router.post("/lapor/reports/{report_id}/status")
-def lapor_status(report_id: int, payload: dict, db: Session = Depends(get_db),
+def lapor_status(report_id: int, payload: dict, request: Request,
+                 db: Session = Depends(get_db),
                  user: User = Depends(require_perm("lapor:manage"))):
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
     status = payload.get("status")
+    resmi = payload.get("status_resmi")
+    if resmi and resmi not in OFFICIAL_STATUSES:
+        raise HTTPException(400, "status resmi tidak dikenal")
     if status:
         if status not in REPORT_STATUSES:
             raise HTTPException(400, "status laporan tidak dikenal")
-        if status == "dikirim_manual" and r.claimed_by not in (None, user.id):
-            raise HTTPException(409, "laporan diklaim operator lain; klaim dulu")
+        if r.status == "tutup" and status != "tutup":
+            raise HTTPException(409, "laporan tertutup tidak dapat dibuka kembali")
+        if r.status == "dikirim_manual" and status not in ("dikirim_manual", "tutup"):
+            raise HTTPException(409, "laporan terkirim tidak dapat diturunkan statusnya")
+        if status == "dikirim_manual":
+            if (r.claimed_by != user.id or r.claimed_until is None
+                    or r.claimed_until <= utcnow()):
+                raise HTTPException(409, "klaim aktif milik sendiri wajib; klaim dulu")
+            _validate_report(db, r, request, user, sending=True)
+            now = utcnow()
+            with db.no_autoflush:
+                fenced = db.execute(update(Report).where(
+                    Report.id == r.id, Report.status == r.status,
+                    Report.claimed_by == user.id, Report.claimed_until > now,
+                ).values(status=status, dikirim_at=now).execution_options(
+                    synchronize_session=False))
+            if fenced.rowcount != 1:
+                db.rollback()
+                raise HTTPException(409, "status atau klaim laporan berubah; klaim ulang")
+            db.refresh(r)
         r.status = status
         if status == "dikirim_manual":
-            r.kirim_at = utcnow()
+            r.dikirim_at = utcnow()
             for it in r.items:
                 if it.dikirim_manual_at is None:
                     it.dikirim_manual_at = utcnow()
@@ -735,10 +787,7 @@ def lapor_status(report_id: int, payload: dict, db: Session = Depends(get_db),
                 it.active_claim = False
             r.claimed_by = None
             r.claimed_until = None
-    resmi = payload.get("status_resmi")
     if resmi:
-        if resmi not in OFFICIAL_STATUSES:
-            raise HTTPException(400, "status resmi tidak dikenal")
         r.status_resmi = resmi
         r.alasan_resmi = str(payload.get("alasan_resmi", ""))[:2000] or None
         r.hasil_verifikasi_diimpor_at = utcnow()

@@ -22,24 +22,27 @@ website ilegal **unik, valid, ber-bukti kuat** dalam 24 jam kompetisi.
 ## Instalasi
 
 ```bash
-pip install -r requirements.txt   # lihat requirements.txt di paket
-# atau: pip install -e .
+python -m pip install -e '.[dev]'
 python -m uvicorn sibertrace.app:app --reload
 ```
 
 Seeder membuat akun awal, sumber, provider, pengaturan, dan dataset simulasi
-(mode `simulasi`). Kredensial awal: `sibertrace_data/credentials.txt`
+(mode `simulasi`). Kredensial awal: `sibertrace_data/credentials_simulasi.txt`
 (mode 0600) — rotasi setelah produksi.
 
 ## Perintah utama
 
 ```bash
-python -m pytest -q          # 26 tes (unit + API + pipeline)
+python -m pytest -q          # unit + API + pipeline; angka aktual di HASIL-PENGUJIAN.md
 python -m sibertrace.bench   # benchmark dataset sintetis
 python -m sibertrace.bench --keep  # simpan hasil ke sibertrace_data/bench/
 ```
 
 ## Sumber data & mode
+
+Python >=3.11. Jalankan dari distribusi source yang menyertakan `frontend/`;
+wheel standalone belum menjadi jalur rilis terverifikasi. Status acceptance
+audit dan batas tersisa tercatat di `docs/REMEDIATION.md`.
 
 - `simulasi`: pipeline hanya membaca fixture lokal (`sibertrace/data/fixtures/sites.json`).
 - `investigasi`: Sisir memakai fetch guard SSRF (whitelist IP publik, redirect

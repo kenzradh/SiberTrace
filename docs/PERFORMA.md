@@ -9,7 +9,7 @@ diulang. Semua metrik dapat dihitung ulang oleh penguji.
 ## Lingkungan uji
 
 - Python 3.14, FastAPI, SQLAlchemy 2, SQLite, bs4, httpx (fixture), pytest.
-- Dataset sintetis: `tests/fixtures/` (≥24 situs) + `data/synthetic/`.
+- Dataset sintetis lokal: `sibertrace/data/fixtures/` (21 contoh evaluasi pada run di bawah).
 - Command standar: `pytest -q` (unit/integrasi) dan `python -m sibertrace.bench` (benchmark klasifikasi).
 
 ## Metrik yang diukur
@@ -37,16 +37,20 @@ diulang. Semua metrik dapat dihitung ulang oleh penguji.
 
 ## Status hasil pengujian
 
-> **Belum diukur.** Bagian ini akan diisi dengan output nyata `pytest -q` dan
-> `python -m sibertrace.bench` setelah fondasi dan pipeline simulasi berjalan.
-> Jangan mengutip angka sebelum eksekusi.
+Run 2026-11-28, `python -m sibertrace.bench`, sandbox offline, AI `none`.
+Fixture pernah dipakai tuning; bukan held-out murni dan bukan estimasi akurasi dunia nyata.
 
-### Hasil terakhir (isi setelah run)
+### Hasil terakhir
 
-- (kosong — menunggu eksekusi pertama)
+- TP 11, FP 0, TN 10, FN 0; precision/recall/F1 1.0, FPR/FNR 0.0.
+- Dedup rate 1.0; dedup internal dan konsistensi rerun lulus.
+- Durasi benchmark 0.62 detik, RAM peak 104.4 MB. Bukan P50/P95 pipeline,
+  bukan load test 100 kandidat, bukan benchmark AI eksternal.
+- Suite gabungan: 454 passed in 27.25s (run final 2026-11-28). Detail
+  acceptance dan residual ada di `REMEDIATION.md`.
 
 ## Performa pipeline (target internal, bukan jaminan)
 
 - 1 kandidat sintetis (fixture, AI off): <2 dtk CPU di laptop kelas konsumen.
 - 100 kandidat: <5 menit CPU total, RAM peak <400 MB.
-- Angka di atas diverifikasi oleh `bench`; bila melampaui, catat penyebab.
+- Target 100 kandidat dan P50/P95 belum dibuktikan oleh run benchmark di atas.

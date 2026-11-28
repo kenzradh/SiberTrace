@@ -1,45 +1,31 @@
-# PROGRES — SiberTrace
+# Progres — SiberTrace v0.2
 
-Tanggal: 2026-11-28
+Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabungan koordinator **454 passed in 27.25s**, bukan penjumlahan tes paralel. Review independen batch selesai dan tiga temuan integrasi diperbaiki dengan RED/GREEN. Heartbeat file mtime, recovery live/stale, dan claim multiproses berregresi. Browser smoke enam halaman/login/impor/DOM aman PASS. Wheel build/migrasi/seed/frontend smoke PASS. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
 
-## Status
+## Posisi saat ini
 
-| Item | Status |
+- Backend FastAPI/SQLite dan frontend Vanilla JS dipertahankan; hardening tanpa rebuild.
+- Regresi terbatas tersedia untuk mode/izin, batas fetch, hash bukti, worker fencing dan konflik impor. Review historis bukan review final seluruh rilis.
+- Review independen batch selesai; guard simulasi AI, kutipan palsu, impor, lifecycle laporan, CSRF, reviewer fencing, budget dan recovery heartbeat memiliki regresi suite.
+- Klaim lama “semua P0 selesai”, “benchmark nyata” dan “26 tes final” dicabut. Benchmark memakai fixture sintetis yang telah dituning.
+- Seluruh 13 nama modul dipertahankan. Mata/OCR dan Jaring/relasi domain masih rencana, bukan fitur selesai.
+
+## Pending sebelum rilis
+
+| Scope | Acceptance tersisa |
 |---|---|
-| Fondasi backend | Selesai |
-| Frontend inti (SPA) | Selesai |
-| Database + migrasi | Selesai (Alembic, drift-check kosong) |
-| Tameng | Selesai (sesi, RBAC, rate limit, header, SSRF guard, kill switch) |
-| Rekam | Selesai (audit append-only) |
-| Jelajah | Selesai (impor+manual+file+fixture+kuota) |
-| Saring | Selesai (dedupe kunci kompetisi) |
-| Mesin investigasi | Selesai (jobs+checkpoint+retry+cancel+idempotensi+pemulihan) |
-| Sisir | Selesai (fixture/fetch guard) |
-| Nalar | Selesai (hibrida; AI opsional) |
-| Bukti | Selesai (SHA-256) |
-| Sidik | Selesai (state machine+klaim) |
-| Lapor | Selesai (draf+ekspor+status internal/resmi) |
-| Kendali | Selesai (statistik DB) |
-| Mata | Belum |
-| Jejak | Selesai (fixture domain facts) |
-| Jaring | Belum |
+| ST-001 | Expiry/scope izin berjangka; timestamp masa depan. |
+| ST-002 | Strict timeout langsung dan breaker lintas worker; batas kooperatif/lokal harus tetap disebut. |
+| ST-003–ST-007 | Aksi bisnis allowed diuji terpisah; proxy/HTTPS deployment dan race lintas sesi belum. |
+| ST-008 | Heartbeat lintas host/NFS; efek luar DB setelah lease hilang. |
+| P1 impor/AI | Konkurensi writer simultan; continuity ledger AI saat restore; provider eksternal tidak diuji. |
+| P1 Nalar/UI/install | Lock dependensi + fresh resolver + Python minimum; E2E UI impor→review→ekspor penuh. |
+| Rilis | Commit/push, persetujuan akhir; arsip allowlist+manifest+testzip sudah dibangun. |
 
-## Acceptance criteria (P0 roadmap)
+## Rujukan
 
-- 28 Nov (S-7): semua P0, `pytest -q` hijau (26 tes), statistik terbaca dari SQLite. ✅
-- 29 Nov (S-6): benchmark nyata (lihat HASIL-PENGUJIAN.md) ✅
-- 30 Nov (S-5): ekspor Lapor + frontend inti ✅
-- 1 Des (S-4): Jejak ✅ / Jaring ⏳
-- 2 Des (S-3): E2E ⏳ (Playwright belum; test TestClient sudah)
+- [Acceptance ST-001–ST-008 dan P1](AUDIT-IMPLEMENTASI.md), [hasil pengujian](HASIL-PENGUJIAN.md).
+- [Temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md).
+- [Backup/restore](docs/BACKUP-RESTORE.md), [ledger koordinator](.agent/coordinator/COMPLETION.md).
 
-## Berkas yang dibuat/diubah hari ini
-
-- docs/ARSITEKTUR-INVESTIGASI.md, STRATEGI-KOMPETISI.md, ARSITEKTUR-AI.md, PERFORMA.md, STRATEGI-SUMBER-DATA.md, OPERASIONAL-TIM.md, ROADMAP-HACKATHON.md
-- docs/superpowers/specs/2026-11-28-sibertrace-design.md (revisi v2)
-- sibertrace/* (21 modul), frontend/index.html, tests/ (5 file)
-- README.md, .env.example, .gitignore, CHANGELOG.md, AUDIT-IMPLEMENTASI.md, PROGRES.md, HASIL-PENGUJIAN.md
-
-## Catatan
-
-- Tidak ada jaringan nyata atau submit otomatis: mode `simulasi`, AI `none`, ketentuan panitia belum diverifikasi.
-- Frontend vanilla (bukan Next.js) sebagian roadmap; next.js bisa ditempuh kemudian.
+Tidak ada izin tersirat untuk target nyata atau AI eksternal. Simulasi/fixture tetap jalur validasi default; pengiriman laporan manual. Tugas dokumentasi tidak melakukan commit/push; integrasi rilis dikerjakan koordinator.

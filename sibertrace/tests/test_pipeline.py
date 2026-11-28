@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import pytest
 
@@ -34,6 +35,223 @@ def _seed_one(db, settings, url="https://gamblax.co.id"):
     src = db.scalar(select(Source).where(Source.slug == "fixture"))
     r = import_urls(db, [src_url], source_id=src.id, simulasi=True)
     return r["hasil"][0]["candidate_id"]
+
+
+def _process_claim(path):
+    from sibertrace.pipeline import _claim_next_job
+    engine = make_engine(path)
+    try:
+        with new_session_factory(engine)() as db:
+            job = _claim_next_job(db, f"process-{os.getpid()}", 180)
+            return job.id if job else None
+    finally:
+        engine.dispose()
+
+
+def test_multiprocess_job_claim_has_single_winner(env):
+    import multiprocessing
+    settings, db = env
+    from sqlalchemy import update
+    db.execute(update(Job).values(status="selesai"))
+    db.commit()
+    cid = _seed_one(db, settings)
+    start_pipeline(db, [cid])
+    db.execute(update(Job).where(Job.stage != "sisir").values(status="selesai"))
+    db.commit()
+    with multiprocessing.get_context("spawn").Pool(4) as pool:
+        results = pool.map(_process_claim, [str(settings.db_path)] * 8)
+    assert sum(result is not None for result in results) == 1
+
+
+def test_stage_heartbeat_prevents_live_job_recovery(env, monkeypatch):
+    import time
+    from datetime import timedelta
+    from sqlalchemy import select
+    from sibertrace import pipeline
+    settings, db = env
+    settings.job_lease_seconds = 1
+    cid = _seed_one(db, settings)
+    start_pipeline(db, [cid])
+    original = pipeline._STAGE_FUNCS["sisir"]
+    heartbeats = Path(settings.data_dir) / "heartbeats"
+    extended = []
+
+    def slow_stage(db_session, cand, job, settings, fixtures):
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            with new_session_factory(db_session.get_bind())() as other:
+                state = other.execute(select(Job.lease_until, Job.status).where(
+                    Job.id == job.id)).one()
+                if state.status == "berjalan" and state.lease_until > utcnow() + timedelta(
+                        seconds=settings.job_lease_seconds / 2):
+                    extended.append(state.lease_until)
+                    break
+                pipeline.recover_orphans(other, heartbeat_dir=heartbeats,
+                                         lease_s=settings.job_lease_seconds)
+            time.sleep(0.05)
+        return original(db_session, cand, job, settings, fixtures)
+
+    monkeypatch.setattr(pipeline, "_STAGE_FUNCS",
+                        {**pipeline._STAGE_FUNCS, "sisir": slow_stage})
+    process_jobs_once(db, settings, limit=1)
+    assert extended
+    job = db.query(Job).filter_by(candidate_id=cid, stage="sisir").one()
+    assert job.status == "selesai", job.error
+
+
+def test_recovery_requeues_expired_job_with_stale_heartbeat(env):
+    from datetime import timedelta
+    settings, db = env
+    cid = _seed_one(db, settings)
+    start_pipeline(db, [cid])
+    job = db.query(Job).filter_by(candidate_id=cid, stage="sisir").one()
+    job.status = "berjalan"
+    job.lease_owner = "dead"
+    job.lease_until = utcnow() - timedelta(seconds=5)
+    db.commit()
+    heartbeats = Path(settings.data_dir) / "heartbeats"
+    heartbeats.mkdir(parents=True, exist_ok=True)
+    stale = heartbeats / f"job_{job.id}"
+    stale.write_text("stale")
+    old = (utcnow() - timedelta(minutes=10)).timestamp()
+    os.utime(stale, (old, old))
+    assert recover_orphans(db, heartbeat_dir=heartbeats, lease_s=1) == 1
+    db.expire_all()
+    assert db.get(Job, job.id).status == "antrian"
+
+
+def test_import_integrity_conflict_preserves_prior_batch_rows(env, monkeypatch):
+    from sqlalchemy import event
+    from sqlalchemy.exc import IntegrityError
+    settings, db = env
+
+    def conflict(session, flush_context, instances):
+        if any(isinstance(row, Candidate) and row.host == "conflict-fixture.example"
+               for row in session.new):
+            raise IntegrityError("fixture unique conflict", {}, Exception("fixture"))
+
+    event.listen(db, "before_flush", conflict)
+    try:
+        result = import_urls(db, ["https://kept-fixture.example/",
+                                  "https://conflict-fixture.example/",
+                                  "https://after-fixture.example/"])
+    finally:
+        event.remove(db, "before_flush", conflict)
+    # Inject only the DB conflict, not the import function. This checks rollback
+    # isolation, not real simultaneous writers (tested separately).
+    created = [row for row in result["hasil"] if row["status"] == "dibuat"]
+    assert len(created) == 2
+    for row in created:
+        candidate = db.get(Candidate, row["candidate_id"])
+        assert candidate is not None
+        assert candidate.url_asli == row["url"]
+
+
+@pytest.mark.parametrize("slug", ["ollama", "deepseek"])
+def test_simulation_never_constructs_network_ai_provider(env, monkeypatch, slug):
+    from sibertrace import ai, pipeline
+    from sibertrace.models import AIProvider, AIAnalysis
+    settings, db = env
+    cid = _seed_one(db, settings)
+    cand = db.get(Candidate, cid)
+    pipeline._upsert_scan(db, cand, "sisir", {"teks": "fixture", "status": 200})
+    row = db.get(SystemSetting, "ai.provider")
+    row.value = slug
+    provider = db.query(AIProvider).filter_by(slug=slug).one()
+    provider.enabled = provider.available = True
+    settings.ai_min_deterministic_score = 0
+    settings.ai_max_deterministic_score = 100
+    calls = []
+    def forbidden(*args):
+        calls.append(args[0])
+        raise AssertionError("network AI constructed in simulation")
+    monkeypatch.setattr(ai, "get_provider", forbidden)
+    pipeline.run_nalar(db, cand, None, settings, {})
+    assert calls == []
+    analysis = db.query(AIAnalysis).filter_by(candidate_id=cid).one()
+    assert analysis.status == "diabaikan"
+
+
+def test_recovery_finalizes_cancelled_orphan(env):
+    from datetime import timedelta
+    settings, db = env
+    cid = _seed_one(db, settings)
+    start_pipeline(db, [cid])
+    job = db.query(Job).filter_by(candidate_id=cid, stage="sisir").one()
+    job.status = "berjalan"
+    job.cancel_requested = True
+    job.lease_owner = "dead-worker"
+    job.lease_until = utcnow() - timedelta(seconds=1)
+    db.commit()
+    assert recover_orphans(db) == 1
+    db.refresh(job)
+    assert job.status == "dibatalkan"
+    assert job.selesai is not None
+
+
+def test_recovery_finalizes_cancelled_investigation(env):
+    from datetime import timedelta
+    from sibertrace.models import Investigation
+    settings, db = env
+    cid = _seed_one(db, settings)
+    start_pipeline(db, [cid])
+    jobs = db.query(Job).filter_by(candidate_id=cid).all()
+    for job in jobs:
+        job.status = "selesai"
+    jobs[0].status = "berjalan"
+    jobs[0].cancel_requested = True
+    jobs[0].lease_until = utcnow() - timedelta(seconds=1)
+    db.commit()
+    recover_orphans(db)
+    db.expire_all()
+    investigation = db.query(Investigation).filter_by(candidate_id=cid).one()
+    assert investigation.status == "dibatalkan"
+    assert investigation.finished_at is not None
+
+
+def test_ai_call_requires_remaining_full_reservation(env, monkeypatch):
+    from sibertrace import ai, pipeline
+    from sibertrace.models import AIProvider, AIAnalysis
+    settings, db = env
+    cid = _seed_one(db, settings)
+    cand = db.get(Candidate, cid)
+    pipeline._upsert_scan(db, cand, "sisir", {"teks": "fixture", "status": 200})
+    db.get(SystemSetting, "ai.provider").value = "echo"
+    provider = db.query(AIProvider).filter_by(slug="echo").one()
+    provider.enabled = provider.available = True
+    settings.ai_min_deterministic_score = 0
+    settings.ai_max_deterministic_score = 100
+    settings.ai_daily_token_budget = 1
+    calls = []
+    def forbidden(*args):
+        calls.append(args[0])
+        raise AssertionError("provider called without reservation")
+    monkeypatch.setattr(ai, "get_provider", forbidden)
+    pipeline.run_nalar(db, cand, None, settings, {})
+    assert calls == []
+    assert db.query(AIAnalysis).filter_by(candidate_id=cid).one().status == "diabaikan"
+
+
+def test_ai_reservation_does_not_double_charge_reported_usage(env):
+    from sibertrace import pipeline
+    from sibertrace.models import AIProvider, AIAnalysis
+    settings, db = env
+    cid = _seed_one(db, settings)
+    cand = db.get(Candidate, cid)
+    pipeline._upsert_scan(db, cand, "sisir", {"teks": "fixture", "status": 200})
+    db.get(SystemSetting, "ai.provider").value = "echo"
+    provider = db.query(AIProvider).filter_by(slug="echo").one()
+    provider.enabled = provider.available = True
+    settings.ai_min_deterministic_score = 0
+    settings.ai_max_deterministic_score = 100
+    reservation = 2 * settings.ai_max_chars * 4 + 4096 + settings.ai_max_output_tokens
+    settings.ai_daily_token_budget = 2 * reservation
+    pipeline.run_nalar(db, cand, None, settings, {})
+    db.commit()
+    pipeline.run_nalar(db, cand, None, settings, {})
+    db.commit()
+    rows = db.query(AIAnalysis).filter_by(candidate_id=cid).order_by(AIAnalysis.id).all()
+    assert [row.status for row in rows] == ["sukses", "sukses"]
 
 
 def test_pipeline_selesai(env):
@@ -221,28 +439,3 @@ def test_stale_worker_cannot_overwrite_new_owner(env, monkeypatch, stage_fails, 
     assert job.error == "new-worker-result"
     assert job.attempts == 2
     assert db.get(Candidate, cid).catatan != "stale-stage-write"
-
-
-def test_stage_result_rejected_after_lease_expiry(env, monkeypatch):
-    from datetime import timedelta
-    from sibertrace import pipeline
-    settings, db = env
-    cid = _seed_one(db, settings)
-    start_pipeline(db, [cid])
-    now = utcnow()
-    monkeypatch.setattr(pipeline, "utcnow", lambda: now)
-
-    def stage(session, cand, job, settings, fixtures):
-        cand.catatan = "expired-stage-write"
-        monkeypatch.setattr(pipeline, "utcnow", lambda: now + timedelta(
-            seconds=settings.job_lease_seconds + 1))
-
-    monkeypatch.setitem(pipeline._STAGE_FUNCS, "sisir", stage)
-    pipeline._process_one(db, settings, {}, "worker-a")
-    db.expire_all()
-    job = db.query(Job).filter_by(candidate_id=cid, stage="sisir").one()
-    assert job.status == "berjalan"
-    assert db.get(Candidate, cid).catatan != "expired-stage-write"
-    assert pipeline.recover_orphans(db) == 1
-    db.refresh(job)
-    assert job.status == "antrian"

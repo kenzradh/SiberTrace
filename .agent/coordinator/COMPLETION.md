@@ -1,0 +1,58 @@
+# Gerbang penyelesaian audit v0.2.0
+
+Baseline lanjutan: `2ca311f`; 77 tes lulus pada PR-005. Instruksi pengguna: selesaikan seluruh scope, jangan melewatkan butir. Selesai berarti bukti tersedia, bukan sekadar kode atau PASS statis.
+
+## Batas tetap
+- Pertahankan 13 modul, Python/FastAPI + Vanilla JS; tanpa rebuild.
+- Default simulasi, fixture lokal; jangan crawling nyata, menghubungi AI eksternal, atau submit otomatis.
+- Jangan mengubah artefak keamanan lain di root, kredensial, atau bukti lama secara diam-diam.
+- Perubahan minimum, regresi RED/GREEN untuk bug, review silang sebelum integrasi.
+
+## Ledger seluruh scope
+| ID | Deliverable / acceptance | Status / bukti |
+|---|---|---|
+| ST-001 | Profil/mode/izin fail-closed, pencabutan, kill switch konsisten | Expiry/scope izin, profil terpisah, timestamp, kill switch fail-closed (termasuk nilai rusak tampil aktif) berregresi. Residual: izin berjangka belum diuji penuh. |
+| ST-002 | SSRF DNS/IP/redirect, byte/ratio, timeout, isolasi, breaker | Guard+batas byte/rasio+redirect revalidasi+deadline kooperatif+isolasi. Residual: hard deadline blocking dan breaker atomik lintas worker belum. |
+| ST-003 | Semua endpoint RBAC, auth/session, matriks otorisasi | 169 tes: 38 guarded route; anonim/expired/role-denied 401/403; aksi allowed diuji terpisah; cookie Secure saat HTTPS. |
+| ST-004 | Hash aktual, bukti berubah/hilang mencabut approval/ekspor | Bukti hash konten tersimpan+path absolut; invalid/missing mencabut approval; bukti lama tidak direhash. Residual: filesystem race belum dibuktikan. |
+| ST-005 | Unik laporan aktif, idempoten/konkurensi, ekspor sah | Validasi kandidat/profil/bukti, anti-reopen, anti-downgrade sent, send UPDATE terfence, dedup laporan. |
+| ST-006 | Simulasi tidak jaringan/AI dan tidak mencemari profil nyata | Provider jaringan tidak dibangun pada simulasi/tanpa izin; budget ledger terpisah per profil. |
+| ST-007 | DOM aman, CSP/header, CSRF, cookie | Origin canonical scheme/host/port, malformed origin, CSP/header, DOM text-only (browser smoke PASS), cookie HTTPS Secure. Proxy deployment belum diuji. |
+| ST-008 | Job/review claim atomik, lease/heartbeat/recovery | Claim UPDATE atomik (multiproses), reviewer fencing, recovery tiap loop + heartbeat file mtime (live diperpanjang, stale requeue), finalisasi investigasi. Residual: heartbeat lintas host. |
+| F-5 | Konflik impor tidak rollback batch sebelumnya; invalid input | PR-006 savepoint per URL, parser struktural/CSV strict, allowlist format, cap; review RV-005 PASS statis. Konflik simultan nyata belum diuji. |
+| P1-NALAR | Evaluasi FP/FN + batas dataset tuning | Benchmark ulang: TP11 FP0 TN10 FN0, P/R/F1 1.0, 0.62s, RSS 104.4MB; dataset tuning, bukan held-out. |
+| P1-AI | Provider efektif, budget atomik, timeout/evidence refs | Provider validasi, reservasi penuh durable (thread+spawn), grounding kutipan, double-charge fix. Residual: continuity ledger saat restore; AI eksternal OFF. |
+| P1-BACKUP | Backup/restore aman, invalid/corrupt, prosedur pemulihan | Exclusive create, tolak DB kosong/same-path, roundtrip. Residual: crash-safety penuh dan restore ledger AI belum. |
+| P1-UI | Detail kandidat terbaca, semua 13 modul terjaga, E2E | Detail kandidat + 6 halaman browser smoke + impor fixture + DOM aman. Residual: E2E UI review/ekspor penuh; Mata/Jaring tetap planned. |
+| P1-INSTALL | Dependency lock, install dan migration fresh/upgrade | Wheel memuat frontend/alembic/fixture, smoke migrasi/seed/health PASS; versi 0.2.0. Residual: lock registry portable dan fresh pip resolver belum. |
+| DOCS | AUDIT-IMPLEMENTASI/HASIL-PENGUJIAN/PROGRES/CHANGELOG/PERFORMA/ROADMAP, findings/remediation/authorization/backup | Diperbarui ke suite 454 dan residual aktual. |
+| RELEASE | Zip allowlist tanpa secrets/DB/evidence, manifest/hash, review final, push | Archive allowlist+manifest+testzip, review independen batch selesai. Commit/push belum; tidak boleh competition-ready selama residual di atas. |
+
+## Urutan kerja tersisa
+- [x] 1. F-5 + malformed imports; regresi dan fix transaction boundary.
+- [x] 2. Otorisasi/API, bukti/laporan, simulasi/CSRF/header dalam satu matriks acceptance.
+- [x] 3. Lease/recovery/heartbeat, AI budget/provider/evidence refs, jaringan residual.
+- [x] 4. Browser E2E dan evaluasi ulang fixture; install/lock/migrations.
+- [ ] 5. Sinkronkan semua docs, review gap independen, paket dan verifikasi archive, commit/push.
+
+Ruling: lanjut pola Agent 01 implementasi, Qwen review bounded; instruksi selesaikan semua dianggap melanjutkan scope dan metode yang sudah dipilih, bukan permintaan desain ulang atau izin jaringan nyata. Setiap blocker harus tetap terlihat; jangan menandai keseluruhan selesai selama ada baris Pending/Parsial.
+
+Review gap independen source-only (general ses_dde5f4f1dffe8Sc7kSe2lM0G5p) mengidentifikasi kandidat tambahan untuk diverifikasi: simulasi bisa memanggil AI jaringan, budget tanpa reservasi, evidence refs tidak menggating skor, ekspor tidak mencabut approval, status/report reopen tidak memulihkan unique claim, review mutation tanpa fencing, recovery read-then-write, CSRF origin tidak membandingkan skema. Kandidat bukan bukti runtime; jangan tutup berdasarkan review statis.
+
+Update kerja belum commit: simulasi AI jaringan direproduksi dua kasus gagal sebelum fix; guard sebelum konstruksi provider kini memblokir cand.simulasi/mode simulasi/tanpa izin jaringan. Referensi kosong/palsu/prefix80+suffix palsu direproduksi tiga kasus gagal sebelum fix; classify kini mensyaratkan kutipan penuh cocok dan confidence dalam [minimum,1]. Pipeline memfilter kutipan utuh, bukan prefix80. Suite terbaru 97 passed in 11.12s. AI budget atomik, lifecycle bukti/laporan, auth/CSRF dan lease masih Pending; jangan klaim rilis selesai.
+
+Delegasi aktif, file ownership: general ses_dde5a3decffeRiKJKZQMEE0TiE memiliki api.py bagian Lapor + integritas.py + test_report_controls.py; general ses_dde593d41ffe0dVoSKldlG2J1v memiliki sidik.py + test_review_fencing.py; general ses_dde59f5b9ffeQMniaWwA74Dp5h memiliki ai.py + test_ai_providers.py. Agent CSRF ses_dde5a9751ffequp9rzg0eVkFl9 selesai mengubah security.py + test_security_controls.py (101 tes scoped lulus menurut agent, belum diterima suite koordinator). Parent memiliki pipeline/nalar/config/import API. Agent budget dan docs hanya read-only. Jangan menginjak file aktif atau mengulang pekerjaan mereka setelah restart.
+
+Lanjutan koordinator: suite gabungan **437 passed in 16.17s**, mencakup agent report/CSRF/provider/reviewer dan matriks RBAC (169 scoped). Agent implementasi tersebut selesai; hanya agent dokumen tujuh file masih aktif. Send claim race direproduksi: klaim expired setelah `_validate_report` tetap HTTP200; conditional UPDATE status/owner/live expiry kini HTTP409 tanpa mutasi kandidat/kirim. Regresi `test_send_fences_claim_changed_after_validation` RED/GREEN. Budget multiproses spawn 4 proses/12 reservasi + profile isolation: **8 passed in 0.28s** (satu tes baru setelah suite437, jadi belum angka suite final). Source belum commit/push; heartbeat, packaging, browser, benchmark dan archive masih belum ditutup.
+
+Verifikasi berikutnya: suite **444 passed in 16.17s**. Packaging regression `test_distribution_includes_runtime_assets` gagal karena frontend tidak masuk find include. Fix pyproject menyertakan namespace frontend + HTML/JS/CSS dan alembic.ini. Build wheel di scratch sandbox berhasil; extract ke direktori terpisah, tanpa source bind, lalu TestClient lifespan menjalankan migration/seed dan GET health/root/app.js semuanya PASS. Metadata versi masih0.1.0, lock dan pip fresh resolve belum diverifikasi, jangan klaim P1-INSTALL selesai. Benchmark offline ulang: TP11 FP0 TN10 FN0 precision/recall/F1=1 FPR/FNR=0 dedup1 consistency true duration0.62s RSS104.4MB AI none; dataset tuning bukan pristine heldout. README/PERFORMA diperbarui parent.
+
+Update terbaru: suite **446 passed in 16.74s** setelah fix koneksi ledger (RED koneksi tetap terbuka, GREEN `closing`) dan HTTPS Secure cookie (RED atribut hilang, GREEN scheme HTTPS). Tambahan tes multiproses klaim satu job: **1 passed**; dua run awal gagal karena fixture berisi empat stage antrian, test diperbaiki menyisakan satu job, bukan mengklaim bug produksi. Independent batch review aktif ses_dde4d9697ffeALoMdFyVDh5Hsk read-only; seluruh agent dokumen/RBAC telah selesai. Environment dependency snapshot ada docs/DEPENDENCY-ENVIRONMENT.md; Mako1.3.10.dev0 lokal menghalangi menyebut snapshot sebagai lock registry portable. Tidak mengarang lock/hash yang belum di-resolve.
+
+Independent review selesai, tiga Important diterima dan direproduksi RED/GREEN: double-charge token AI baru, investigasi recovery cancel tidak final, downgrade sent report merusak ekspor. Fix: AIAnalysis prompt_version `v1-reserved` menandai usage sudah dicakup ledger (legacy v1 tetap dihitung), recovery refresh lalu finalisasi investigasi nonterminal, sent report hanya boleh tetap sent/tutup. Suite **452 passed in 18.65s**. Summary kill switch malformed juga RED/GREEN tampil aktif sesuai gate fail-closed. Minor deferred: sidik helper membuang pending edits saat refresh (caller sekarang tidak memakai kontrak edit), repeat-send mengganti report timestamp (semantik idempotensi perlu dipastikan). Ruling: cutover legacy tetap dihitung dari AIAnalysis v1, ledger harus dipertahankan/diamankan saat restore; belum ada restore ledger terpadu atau bukti continuity billing. Biaya jika salah: kuota bisa salah setelah restore/missing ledger, sehingga AI eksternal tetap OFF sampai prosedur cutover diverifikasi.
+
+Versi0.2.0 metadata/runtime RED/GREEN, suite **453 passed in 18.77s**. Browser smoke baru stdlib Node WebSocket/CDP `sibertrace/tests/browser_smoke.mjs`: login cookie browser, enam hash routes, literal DOM payload tidak membentuk elemen/execute PASS dalam bwrap network namespace offline. Launcher sementara `/tmp/opencode/run-browser-smoke.py`; memakai binary /usr/lib/chromium/chromium agar tidak perlu /etc/chromium.d. Chromium perlu ruang virtual besar sehingga AS prlimit dihapus pada smoke ini (CPU/time/file/process limits tetap); jangan klaim memory sandbox cap berlaku pada run browser. Test belum end-to-end import/review/export, dan tambahan assertion tanpa 'Gagal memuat:' setelah PASS pertama belum rerun saat catatan dibuat. Belum artefak rilis/commit/push. Semua agent selesai.
+
+Browser rerun lebih ketat PASS: tanpa pesan 'Gagal memuat:', impor fixture melalui fetch browser dan cookie/Origin nyata. Run kedua sempat timeout akibat cookie browser persisten; smoke kini membersihkan cookie sebelum navigasi/login. Runner reproducible disimpan `sibertrace/tests/run_browser_smoke.py`; runner final dijalankan sandbox dan PASS. Tetap belum E2E semua interaksi UI review/export. Review batch selesai beserta satu fix pass; tidak ada agent aktif.
+
+Snapshot archive dibangun dengan `sibertrace/tests/build_audit_archive.py`, allowlist74 source/docs, manifest SHA256 per file dan testzip verified. Nama `sibertrace-audit-v0.2.0.zip`, checksum sibling .zip.sha256. Archive diberi AUDIT-SNAPSHOT.txt acceptance incomplete; bukan release-ready. Tidak memuat runtime DB/evidence/credentials/cache/unrelated artifacts. Jangan mengubah docs/source setelah snapshot tanpa rebuild archive. SHA saat build pertama f2dc3fb3dfb5226f84c3664bba4c6cfbb5c6b9ee214d893b0425c322c80aafcd (ledger ini tidak masuk archive). Gate tetap terbuka: heartbeat, strict deadline/distributed breaker, full UI E2E, dependency lock/fresh resolver/minPython, continuity ledger restore, final acceptance reconciliation dan integrasi commit/push. Tidak boleh mengklaim 'semua selesai'.

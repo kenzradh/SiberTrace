@@ -263,7 +263,11 @@ def classify(title: str, meta_desc: str, text: str, host: str, http_status: int 
     if ai_result and ai_result.get("status") == "sukses":
         cat = _CATEGORY_ALIASES.get(str(ai_result.get("kategori", "")).lower(), "netral")
         key = float(ai_result.get("keyakinan") or 0)
-        if key >= ai_confidence_min:
+        evidence = ai_result.get("evidence")
+        grounded = isinstance(evidence, list) and any(
+            isinstance(quote, str) and quote.strip() and quote.lower() in text.lower()
+            for quote in evidence)
+        if ai_confidence_min <= key <= 1 and grounded:
             arah = 1 if cat in ILLEGAL_CATEGORIES else -1
             adj = arah * 0.5 * key * ai_max_adjust
             if c.injection_suspect:
