@@ -27,6 +27,7 @@ def env(tmp_path):
     cid = import_urls(db, ["https://gamblax.co.id"], source_id=src.id)["hasil"][0]["candidate_id"]
     from sibertrace.models import User
     db.add(User("tester", "Tester!pass1", "reviewer"))
+    db.add(User("tester2", "Tester!pass2", "reviewer"))
     db.commit()
     yield settings, db, cid, db.scalar(select(User).where(User.username == "tester"))
     db.close()
@@ -55,8 +56,12 @@ def test_klaim_kadaluwarsa_dapat_diambil_alih(env):
     from sibertrace.models import utcnow
     settings, db, cid, user = env
     c = db.get(Candidate, cid)
-    claim_candidate(db, c, 999)  # reviewer lain (dummy id)
+    from sibertrace.models import User
+    from sqlalchemy import select
+    other = db.scalar(select(User).where(User.username == "tester2"))
+    claim_candidate(db, c, other.id)
     c.claimed_until = utcnow() - timedelta(minutes=1)
+    db.commit()
     claim_candidate(db, c, user.id)  # should succeed (kadaluarsa)
     assert c.claimed_by == user.id
 

@@ -18,7 +18,7 @@ def test_login_dan_kendali(app_client):
     app, settings = app_client
     with TestClient(app) as client:
         # Ambil kredensial yang dibuat seed
-        creds = (settings.evidence_dir.parent / "credentials.txt").read_text()
+        creds = settings.credentials_path.read_text()
         pw = creds.split("\n")[1].split()[1]
         r = client.post("/api/auth/login", json={"username": "admin", "password": pw})
         assert r.status_code == 200, r.text
@@ -45,7 +45,7 @@ def test_rekam_append_only(app_client):
     app, settings = app_client
     with TestClient(app) as client:
         client.post("/api/auth/login", json={"username": "admin",
-                                             "password": (settings.evidence_dir.parent / "credentials.txt").read_text().split("\n")[1].split()[1]})
+                                             "password": settings.credentials_path.read_text().split("\n")[1].split()[1]})
         with app.state.session_factory() as db:
             n_before = db.scalar(select(__import__("sqlalchemy").func.count(AuditLog.id))) or 0
             r = client.get("/api/rekam/audit?page=1&per_page=5")

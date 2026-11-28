@@ -6,29 +6,30 @@ import io
 import json
 import os
 import resource
-import time
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .models import (ALLOWED_TRANSITIONS, ALL_CATEGORIES, CANDIDATE_STATUSES,
-                     ILLEGAL_CATEGORIES, OFFICIAL_STATUSES, REPORT_STATUSES,
-                     AIAnalysis, AuditLog, Candidate, DomainFact, Evidence,
-                     Investigation, Job, Report, ReportItem, Review, RiskScore,
-                     ScanResult, SecurityEvent, Source, SystemSetting, User,
-                     utcnow)
-from .pipeline import (PIPELINE_VERSION, cancel_pipeline, process_jobs_once,
-                       start_pipeline)
+from . import integritas, mode_lock
 from .deps import get_db, get_user
+from .models import (ACTIVE_REPORT_STATUSES, CANDIDATE_STATUSES, OFFICIAL_STATUSES,
+                     REPORT_STATUSES, AIAnalysis, AuditLog, Candidate, DomainFact,
+                     Evidence, Investigation, Job, Report, ReportItem, Review,
+                     RiskScore, ScanResult, SecurityEvent, Source, SystemSetting, User,
+                     utcnow)
+from .pipeline import (cancel_pipeline, process_jobs_once, start_pipeline)
 from .security import COOKIE_NAME, require_perm, require_user
 from .sidik import claim_candidate, release_candidate, transition
 from .sources import import_urls
-from .urls import dedupe_key, validate_competition_url
+from .urls import validate_competition_url
 
 router = APIRouter(prefix="/api")
+
+REPORT_CLAIM_TTL = timedelta(minutes=15)
 
 
 def _latest_risk(db: Session, cand_id: int) -> RiskScore | None:
@@ -36,8 +37,12 @@ def _latest_risk(db: Session, cand_id: int) -> RiskScore | None:
                      .order_by(RiskScore.id.desc()))
 
 
-def _evidence_ok(db: Session, cand: Candidate) -> bool:
-    return db.scalar(select(Evidence.id).where(Evidence.candidate_id == cand.id)) is not None
+def _mode(req: Request, db: Session) -> str:
+    return mode_lock.effective_mode(db, req.app.state.settings.profile)
+
+
+def _data_dir(req: Request) -> str:
+    return req.app.state.settings.data_dir
 
 
 # --- Autentikasi -----------------------------------------------------------
@@ -99,11 +104,12 @@ def me(user: User = Depends(get_user)):
 @router.get("/health")
 def health(request: Request, db: Session = Depends(get_db)):
     db.execute(select(1))
-    return {"ok": True, "versi": "0.1.0"}
+    return {"ok": True, "versi": "0.2.0"}
 
 
 @router.get("/kendali/summary")
-def kendali_summary(request: Request, db: Session = Depends(get_db)):
+def kendali_summary(request: Request, db: Session = Depends(get_db),
+                    user: User = Depends(require_perm("kendali:read"))):
     total = db.scalar(select(func.count(Candidate.id))) or 0
     per_status = dict(db.execute(
         select(Candidate.status, func.count(Candidate.id)).group_by(Candidate.status)).all())
@@ -136,13 +142,16 @@ def kendali_summary(request: Request, db: Session = Depends(get_db)):
         for cnt, avg in rows:
             mod_kinerja[stage] = {"total": cnt, "rata2_s": round(float(avg or 0), 4)}
     aktivitas = db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(15)).all()
-    mode = db.get(SystemSetting, "mode")
     kill = db.get(SystemSetting, "network_kill_switch")
     jadwal = db.get(SystemSetting, "jadwal.kompetisi")
     rusage = resource.getrusage(resource.RUSAGE_SELF)
+    profile = request.app.state.settings.profile
+    mode = mode_lock.effective_mode(db, profile)
     return {
-        "mode": mode.value if mode else "simulasi",
-        "network_kill_switch": kill.value == "true" if kill else False,
+        "mode": mode,
+        "profile": profile,
+        "mode_persyaratan": mode_lock.requirements(db, "kompetisi"),
+        "network_kill_switch": kill.value == "true" if kill else True,
         "kandidat": {"total": total, "per_status": per_status,
                      "per_kategori": per_kategori, "per_risiko": per_risiko,
                      "terindikasi_ilegal": n_ilegal, "duplikat": dup},
@@ -164,7 +173,8 @@ def kendali_summary(request: Request, db: Session = Depends(get_db)):
 # --- Jelajah ---------------------------------------------------------------
 
 @router.get("/jelajah/sources")
-def sources_list(db: Session = Depends(get_db), user: User = Depends(get_user)):
+def sources_list(db: Session = Depends(get_db),
+                 user: User = Depends(require_perm("jelajah:read"))):
     return {"sources": [
         {"id": s.id, "slug": s.slug, "nama": s.nama, "jenis": s.jenis,
          "ketentuan": s.ketentuan, "kuota_harian": s.kuota_harian,
@@ -211,6 +221,11 @@ def sources_enable(source_id: int, payload: dict, db: Session = Depends(get_db),
 @router.post("/jelajah/import")
 def jelajah_import(payload: dict, request: Request, db: Session = Depends(get_db),
                    user: User = Depends(require_perm("jelajah:write"))):
+    profile = request.app.state.settings.profile
+    if profile != "simulasi":
+        reqs = mode_lock.requirements(db, "investigasi")
+        if not reqs["izin_sumber"]:
+            raise HTTPException(403, "izin sumber data belum diberikan untuk profil ini")
     urls = payload.get("urls") or []
     if not isinstance(urls, list) or len(urls) > 1000:
         raise HTTPException(400, "urls harus daftar maksimal 1000")
@@ -225,19 +240,19 @@ def jelajah_import(payload: dict, request: Request, db: Session = Depends(get_db
         except ValueError as e:
             raise HTTPException(400, str(e))
         urls = [s.url for s in seeds]
-    simulasi = db.get(SystemSetting, "mode").value == "simulasi" \
-        if db.get(SystemSetting, "mode") else True
     return import_urls(db, urls, source_id=payload.get("source_id"),
                        kategori_andaian=payload.get("kategori_andaian"),
                        catatan=str(payload.get("catatan", ""))[:500],
-                       simulasi=simulasi, user_id=user.id,
-                       ip=request.client.host if request.client else None)
+                       simulasi=(profile == "simulasi"), user_id=user.id,
+                       ip=request.client.host if request.client else None,
+                       profile=profile)
 
 
 @router.get("/jelajah/candidates")
 def candidates_list(status: str | None = None, kategori: str | None = None,
                     q: str | None = None, page: int = 1, per_page: int = 25,
-                    db: Session = Depends(get_db), user: User = Depends(get_user)):
+                    db: Session = Depends(get_db),
+                    user: User = Depends(require_perm("jelajah:read"))):
     stmt = select(Candidate)
     if status:
         stmt = stmt.where(Candidate.status == status)
@@ -257,8 +272,8 @@ def candidates_list(status: str | None = None, kategori: str | None = None,
 
 
 @router.get("/jelajah/candidates/{candidate_id}")
-def candidate_detail(candidate_id: int, db: Session = Depends(get_db),
-                     user: User = Depends(get_user)):
+def candidate_detail(candidate_id: int, request: Request, db: Session = Depends(get_db),
+                     user: User = Depends(require_perm("jelajah:read"))):
     c = db.get(Candidate, candidate_id)
     if c is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
@@ -276,6 +291,16 @@ def candidate_detail(candidate_id: int, db: Session = Depends(get_db),
                  for f in db.scalars(select(DomainFact).where(DomainFact.domain_id == dom.id)).all()]
     revs = db.scalars(select(Review).where(Review.candidate_id == c.id)
                       .order_by(Review.id.desc()).limit(20)).all()
+    # P1: pemeriksa dapat membaca konten bukti + alasan klasifikasi.
+    scan_rows = []
+    for s in scans:
+        try:
+            data = json.loads(s.data or "{}")
+        except json.JSONDecodeError:
+            data = {}
+        if isinstance(data, dict) and isinstance(data.get("teks"), str):
+            data["teks"] = data["teks"][:5000]
+        scan_rows.append({"stage": s.stage, "status": s.status, "data": data})
     return {
         "candidate": {
             "id": c.id, "url_asli": c.url_asli, "url": c.url_normatif, "host": c.host,
@@ -298,11 +323,11 @@ def candidate_detail(candidate_id: int, db: Session = Depends(get_db),
             "alasan": json.loads(risk.alasan),
             "evidence_ref": json.loads(risk.evidence_ref),
             "ai_aktif": risk.ai_aktif},
-        "scans": [{"stage": s.stage, "status": s.status,
-                   "data": json.loads(s.data)[:2000] if s.data else {}} for s in scans],
+        "scans": scan_rows,
         "evidence": [{"id": e.id, "jenis": e.jenis, "judul": e.judul,
                       "hash_sha256": e.hash_sha256, "metode": e.metode,
-                      "lengkap": e.lengkap} for e in evs],
+                      "lengkap": e.lengkap, "integrity_status": e.integrity_status,
+                      "konten_text": (e.konten_text or "")[:3000]} for e in evs],
         "domain_facts": facts,
         "reviews": [{"dari": r.dari_status, "ke": r.ke_status, "alasan": r.alasan,
                      "ts": r.created_at.isoformat() if r.created_at else None}
@@ -316,7 +341,7 @@ def candidate_create(payload: dict, request: Request, db: Session = Depends(get_
     return jelajah_import({"urls": [payload.get("url", "")],
                            "source_id": payload.get("source_id"),
                            "catatan": payload.get("catatan", "")},
-                          db, request, user)
+                          request, db, user)
 
 
 @router.post("/jelajah/candidates/{candidate_id}/pipeline")
@@ -345,7 +370,8 @@ def candidate_cancel(candidate_id: int, db: Session = Depends(get_db),
 
 @router.get("/jelajah/jobs")
 def jobs_list(status: str | None = None, page: int = 1, per_page: int = 50,
-              db: Session = Depends(get_db), user: User = Depends(get_user)):
+              db: Session = Depends(get_db),
+              user: User = Depends(require_perm("jelajah:read"))):
     stmt = select(Job)
     if status:
         stmt = stmt.where(Job.status == status)
@@ -355,7 +381,8 @@ def jobs_list(status: str | None = None, page: int = 1, per_page: int = 50,
     return {"total": total, "items": [
         {"id": j.id, "candidate_id": j.candidate_id, "stage": j.stage,
          "status": j.status, "attempts": j.attempts, "error": j.error,
-         "cancel_requested": j.cancel_requested} for j in rows]}
+         "cancel_requested": j.cancel_requested,
+         "lease_owner": j.lease_owner} for j in rows]}
 
 
 # --- Sidik -----------------------------------------------------------------
@@ -363,7 +390,7 @@ def jobs_list(status: str | None = None, page: int = 1, per_page: int = 50,
 @router.get("/sidik/queue")
 def sidik_queue(status: str = "menunggu_pemeriksaan", claimed_by_me: bool = False,
                 page: int = 1, per_page: int = 25, db: Session = Depends(get_db),
-                user: User = Depends(get_user)):
+                user: User = Depends(require_perm("sidik:read"))):
     stmt = select(Candidate).where(Candidate.status.in_(
         ["menunggu_pemeriksaan", "sedang_dianalisis", "butuh_bukti_tambahan",
          "menunggu_validasi_manusia"]))
@@ -392,7 +419,6 @@ def sidik_claim(candidate_id: int, db: Session = Depends(get_db),
         claim_candidate(db, c, user.id)
     except PermissionError as e:
         raise HTTPException(409, str(e))
-    db.commit()
     return {"claimed": True, "claimed_until": c.claimed_until.isoformat() if c.claimed_until else None}
 
 
@@ -402,13 +428,16 @@ def sidik_release(candidate_id: int, db: Session = Depends(get_db),
     c = db.get(Candidate, candidate_id)
     if c is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
-    release_candidate(db, c, user.id)
-    db.commit()
+    try:
+        release_candidate(db, c, user.id)
+    except PermissionError as e:
+        raise HTTPException(409, str(e))
     return {"released": True}
 
 
 @router.post("/sidik/{candidate_id}/transisi")
-def sidik_transisi(candidate_id: int, payload: dict, db: Session = Depends(get_db),
+def sidik_transisi(candidate_id: int, payload: dict, request: Request,
+                   db: Session = Depends(get_db),
                    user: User = Depends(require_perm("sidik:review"))):
     c = db.get(Candidate, candidate_id)
     if c is None:
@@ -421,10 +450,13 @@ def sidik_transisi(candidate_id: int, payload: dict, db: Session = Depends(get_d
     if ke in ("ditolak", "duplikat", "tidak_cukup_bukti") and not alasan:
         raise HTTPException(400, "alasan wajib untuk status ini")
     if ke == "disetujui_dilaporkan":
-        if not _evidence_ok(db, c):
-            raise HTTPException(400, "bukti belum lengkap; tidak bisa disetujui")
         if _latest_risk(db, c.id) is None:
             raise HTTPException(400, "skor Nalar belum tersedia; jalankan pipeline dulu")
+        report = integritas.verify_candidate(db, c, user_id=user.id,
+                                             data_dir=_data_dir(request))
+        if not report["layak"]:
+            db.commit()
+            raise HTTPException(400, "bukti tidak layak: " + "; ".join(report["alasan"]))
     ok, err = transition(db, c, ke, alasan=alasan, catatan=catatan, user_id=user.id)
     db.commit()
     if not ok:
@@ -436,7 +468,7 @@ def sidik_transisi(candidate_id: int, payload: dict, db: Session = Depends(get_d
 
 @router.get("/bukti")
 def bukti_list(candidate_id: int | None = None, db: Session = Depends(get_db),
-               user: User = Depends(get_user)):
+               user: User = Depends(require_perm("bukti:read"))):
     stmt = select(Evidence)
     if candidate_id:
         stmt = stmt.where(Evidence.candidate_id == candidate_id)
@@ -445,54 +477,73 @@ def bukti_list(candidate_id: int | None = None, db: Session = Depends(get_db),
         {"id": e.id, "candidate_id": e.candidate_id, "jenis": e.jenis, "judul": e.judul,
          "hash_sha256": e.hash_sha256, "metode": e.metode, "sumber": e.sumber,
          "dikumpulkan_at": e.dikumpulkan_at.isoformat() if e.dikumpulkan_at else None,
-         "lengkap": e.lengkap, "catatan": e.catatan} for e in rows]}
+         "lengkap": e.lengkap, "catatan": e.catatan,
+         "integrity_status": e.integrity_status} for e in rows]}
 
 
-@router.post("/bukti/{evidence_id}/verify")
-def bukti_verify(evidence_id: int, db: Session = Depends(get_db),
-                 user: User = Depends(get_user)):
-    import hashlib
+@router.get("/bukti/{evidence_id}")
+def bukti_detail(evidence_id: int, db: Session = Depends(get_db),
+                 user: User = Depends(require_perm("bukti:read"))):
     e = db.get(Evidence, evidence_id)
     if e is None:
         raise HTTPException(404, "bukti tidak ditemukan")
-    if e.konten_path:
-        p = e.konten_path
-        if not os.path.isabs(p):
-            p = os.path.join(_data_dir(db), p)
-        try:
-            actual = hashlib.sha256(open(p, "rb").read()).hexdigest()
-        except OSError:
-            raise HTTPException(404, "berkas bukti tidak ditemukan")
-    elif e.konten_text is not None:
-        actual = hashlib.sha256(e.konten_text.encode()).hexdigest()
-    else:
-        return {"lulus": False, "alasan": "tidak ada konten untuk diverifikasi"}
-    return {"lulus": actual == e.hash_sha256, "hash_tersimpan": e.hash_sha256,
-            "hash_terhitung": actual}
+    return {"id": e.id, "candidate_id": e.candidate_id, "jenis": e.jenis,
+            "judul": e.judul, "hash_sha256": e.hash_sha256, "metode": e.metode,
+            "sumber": e.sumber, "konten_text": e.konten_text,
+            "konten_path": e.konten_path, "lengkap": e.lengkap,
+            "integrity_status": e.integrity_status}
 
 
-def _data_dir(db: Session) -> str:
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+@router.post("/bukti/{evidence_id}/verify")
+def bukti_verify(evidence_id: int, request: Request, db: Session = Depends(get_db),
+                 user: User = Depends(require_perm("bukti:write"))):
+    e = db.get(Evidence, evidence_id)
+    if e is None:
+        raise HTTPException(404, "bukti tidak ditemukan")
+    res = integritas.verify_evidence(db, e, user_id=user.id,
+                                     data_dir=_data_dir(request))
+    cand = db.get(Candidate, e.candidate_id)
+    if cand is not None and res["status"] != "valid":
+        integritas.revoke_if_invalid(db, cand, user_id=user.id,
+                                     data_dir=_data_dir(request))
+    from .rekam import audit
+    audit(db, "bukti", "verifikasi", subjek=f"bukti#{e.id}",
+          detail={"status": res["status"]}, user_id=user.id)
+    db.commit()
+    return {"lulus": res["status"] == "valid", **res}
 
 
 # --- Lapor -----------------------------------------------------------------
 
+def _active_report_conflicts(db: Session, candidate_ids: list[int],
+                             exclude_report_id: int | None = None) -> list[int]:
+    stmt = select(ReportItem.candidate_id).join(Report).where(
+        ReportItem.candidate_id.in_(candidate_ids),
+        ReportItem.active_claim.is_(True),
+        Report.status.in_(ACTIVE_REPORT_STATUSES))
+    if exclude_report_id:
+        stmt = stmt.where(Report.id != exclude_report_id)
+    return [x for x in db.scalars(stmt).all()]
+
+
 @router.get("/lapor/reports")
 def lapor_list(status: str | None = None, db: Session = Depends(get_db),
-               user: User = Depends(get_user)):
+               user: User = Depends(require_perm("lapor:read"))):
     stmt = select(Report)
     if status:
         stmt = stmt.where(Report.status == status)
     rows = db.scalars(stmt.order_by(Report.id.desc()).limit(200)).all()
     return {"items": [
         {"id": r.id, "judul": r.judul, "status": r.status, "status_resmi": r.status_resmi,
-         "jumlah_item": len(r.items), "dibuat_at": r.dibuat_at.isoformat() if r.dibuat_at else None,
+         "jumlah_item": len(r.items), "claimed_by": r.claimed_by,
+         "dibuat_at": r.dibuat_at.isoformat() if r.dibuat_at else None,
          "dikirim_at": r.kirim_at.isoformat() if r.kirim_at else None} for r in rows]}
 
 
 @router.post("/lapor/reports")
-def lapor_create(payload: dict, db: Session = Depends(get_db),
+def lapor_create(payload: dict, request: Request, db: Session = Depends(get_db),
                  user: User = Depends(require_perm("lapor:manage"))):
+    profile = request.app.state.settings.profile
     judul = str(payload.get("judul", "")).strip()
     ids = payload.get("candidate_ids") or []
     if not judul or not isinstance(ids, list) or not ids:
@@ -503,30 +554,38 @@ def lapor_create(payload: dict, db: Session = Depends(get_db),
         c = db.get(Candidate, int(cid))
         if c is None or c.status != "disetujui_dilaporkan":
             invalid.append(cid)
+        elif c.simulasi and profile != "simulasi":
+            invalid.append(cid)
         else:
             clean.append(c)
     if invalid:
-        raise HTTPException(400, f"kandidat belum disetujui: {invalid}")
+        raise HTTPException(400, f"kandidat belum disetujui/tidak layak: {invalid}")
+    clean_ids = [c.id for c in clean]
+    conflicts = _active_report_conflicts(db, clean_ids)
+    if conflicts:
+        raise HTTPException(409, f"kandidat sudah ada di laporan aktif: {conflicts}")
     r = Report(judul=judul[:256], dibuat_oleh=user.id,
                catatan=str(payload.get("catatan", ""))[:2000])
     db.add(r)
-    db.flush()
-    for i, c in enumerate(clean, start=1):
-        if db.scalar(select(ReportItem).where(ReportItem.report_id == r.id,
-                                              ReportItem.candidate_id == c.id)):
-            continue
-        db.add(ReportItem(report_id=r.id, candidate_id=c.id, urutan=i,
-                          url=c.url_normatif, catatan=str(payload.get("catatan", ""))[:500]))
-    from .rekam import audit
-    audit(db, "lapor", "draf_dibuat", subjek=f"report#{r.id}",
-          detail={"judul": judul, "items": [c.id for c in clean]}, user_id=user.id)
-    db.commit()
+    try:
+        db.flush()
+        for i, c in enumerate(clean, start=1):
+            db.add(ReportItem(report_id=r.id, candidate_id=c.id, urutan=i,
+                              url=c.url_normatif, active_claim=True,
+                              catatan=str(payload.get("catatan", ""))[:500]))
+        from .rekam import audit
+        audit(db, "lapor", "draf_dibuat", subjek=f"report#{r.id}",
+              detail={"judul": judul, "items": clean_ids}, user_id=user.id)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "kandidat sudah ada di laporan aktif (konflik atomik)")
     return {"id": r.id, "items": len(clean)}
 
 
 @router.get("/lapor/reports/{report_id}")
 def lapor_detail(report_id: int, db: Session = Depends(get_db),
-                 user: User = Depends(get_user)):
+                 user: User = Depends(require_perm("lapor:read"))):
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
@@ -538,39 +597,93 @@ def lapor_detail(report_id: int, db: Session = Depends(get_db),
             "urutan": it.urutan, "candidate_id": it.candidate_id, "url": it.url,
             "catatan": it.catatan, "kategori": risk.kategori if risk else None,
             "skor": risk.total if risk else None,
+            "status_resmi": it.status_resmi, "alasan_resmi": it.alasan_resmi,
             "dikirim_manual_at": it.dikirim_manual_at.isoformat() if it.dikirim_manual_at else None,
         })
     return {"id": r.id, "judul": r.judul, "status": r.status,
             "status_resmi": r.status_resmi, "alasan_resmi": r.alasan_resmi,
+            "claimed_by": r.claimed_by,
+            "claimed_until": r.claimed_until.isoformat() if r.claimed_until else None,
             "catatan": r.catatan, "items": items}
 
 
+@router.post("/lapor/reports/{report_id}/claim")
+def lapor_claim(report_id: int, db: Session = Depends(get_db),
+                user: User = Depends(require_perm("lapor:manage"))):
+    r = db.get(Report, report_id)
+    if r is None:
+        raise HTTPException(404, "laporan tidak ditemukan")
+    now = utcnow()
+    res = db.execute(update(Report).where(
+        Report.id == report_id,
+        or_(Report.claimed_by.is_(None), Report.claimed_by == user.id,
+            Report.claimed_until.is_(None), Report.claimed_until < now),
+    ).values(claimed_by=user.id, claimed_until=now + REPORT_CLAIM_TTL))
+    db.commit()
+    if res.rowcount != 1:
+        raise HTTPException(409, "laporan sedang diklaim operator lain")
+    db.refresh(r)
+    return {"claimed": True, "claimed_until": r.claimed_until.isoformat()}
+
+
+@router.post("/lapor/reports/{report_id}/release")
+def lapor_release(report_id: int, db: Session = Depends(get_db),
+                  user: User = Depends(require_perm("lapor:manage"))):
+    r = db.get(Report, report_id)
+    if r is None:
+        raise HTTPException(404, "laporan tidak ditemukan")
+    if r.claimed_by != user.id:
+        raise HTTPException(409, "bukan pemilik klaim laporan")
+    r.claimed_by = None
+    r.claimed_until = None
+    db.commit()
+    return {"released": True}
+
+
 @router.get("/lapor/reports/{report_id}/export")
-def lapor_export(report_id: int, format: str = "txt", db: Session = Depends(get_db),
-                 user: User = Depends(get_user)):
+def lapor_export(report_id: int, request: Request, format: str = "txt",
+                 db: Session = Depends(get_db),
+                 user: User = Depends(require_perm("lapor:read"))):
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
     rows = []
+    simulasi_any = False
     for it in sorted(r.items, key=lambda x: x.urutan):
         c = db.get(Candidate, it.candidate_id)
-        risk = _latest_risk(db, it.candidate_id) if c else None
-        evs = db.scalars(select(Evidence).where(Evidence.candidate_id == it.candidate_id)).all() \
-            if c else []
+        if c is None:
+            continue
+        check = integritas.verify_candidate(db, c, user_id=user.id,
+                                            data_dir=_data_dir(request))
+        if not check["layak"]:
+            from .rekam import audit
+            audit(db, "lapor", "ekspor_ditolak", subjek=f"report#{r.id}",
+                  detail={"candidate_id": c.id, "alasan": check["alasan"]},
+                  user_id=user.id)
+            db.commit()
+            raise HTTPException(409, "bukti berubah/tidak layak; periksa ulang: "
+                                + "; ".join(check["alasan"]))
+        risk = _latest_risk(db, it.candidate_id)
+        evs = db.scalars(select(Evidence).where(Evidence.candidate_id == it.candidate_id)).all()
+        simulasi_any = simulasi_any or c.simulasi
         rows.append({
             "url": it.url, "kategori": risk.kategori if risk else "",
             "skor": risk.total if risk else "",
-            "status_kandidat": c.status if c else "",
+            "status_kandidat": c.status,
             "hash_bukti": [e.hash_sha256 for e in evs],
             "catatan": it.catatan or "",
+            "simulasi": c.simulasi,
         })
+    db.commit()
+    prefix = "[SIMULASI] " if simulasi_any else ""
     if format == "json":
-        body = json.dumps({"laporan": r.judul, "items": rows}, ensure_ascii=False, indent=2)
+        body = json.dumps({"laporan": prefix + r.judul, "simulasi": simulasi_any,
+                           "items": rows}, ensure_ascii=False, indent=2)
         media = "application/json"
     elif format == "csv":
         buf = io.StringIO()
         w = csv.DictWriter(buf, fieldnames=["url", "kategori", "skor", "status_kandidat",
-                                            "hash_bukti", "catatan"])
+                                            "hash_bukti", "catatan", "simulasi"])
         w.writeheader()
         for row in rows:
             row = dict(row)
@@ -578,10 +691,11 @@ def lapor_export(report_id: int, format: str = "txt", db: Session = Depends(get_
             w.writerow(row)
         body, media = buf.getvalue(), "text/csv"
     else:
-        lines = [f"SIberTRACE — Draf Laporan: {r.judul}",
+        lines = [f"SIBERTRACE — {prefix}Draf Laporan: {r.judul}",
                  f"Dibuat: {utcnow().isoformat()} (status: {r.status})", ""]
         for i, row in enumerate(rows, 1):
-            lines += [f"{i}. {row['url']}",
+            sim = " [SIMULASI]" if row["simulasi"] else ""
+            lines += [f"{i}. {row['url']}{sim}",
                       f"   kategori: {row['kategori']} | skor: {row['skor']} | status: {row['status_kandidat']}",
                       f"   bukti sha256: {'; '.join(row['hash_bukti'])}",
                       f"   catatan: {row['catatan']}", ""]
@@ -591,7 +705,8 @@ def lapor_export(report_id: int, format: str = "txt", db: Session = Depends(get_
           user_id=user.id)
     db.commit()
     return StreamingResponse(io.BytesIO(body.encode()), media_type=media,
-                             headers={"Content-Disposition": f'attachment; filename="laporan-{r.id}.{format if format!="txt" else "txt"}"'})
+                             headers={"Content-Disposition":
+                                      f'attachment; filename="laporan-{r.id}.{format if format != "txt" else "txt"}"'})
 
 
 @router.post("/lapor/reports/{report_id}/status")
@@ -604,6 +719,8 @@ def lapor_status(report_id: int, payload: dict, db: Session = Depends(get_db),
     if status:
         if status not in REPORT_STATUSES:
             raise HTTPException(400, "status laporan tidak dikenal")
+        if status == "dikirim_manual" and r.claimed_by not in (None, user.id):
+            raise HTTPException(409, "laporan diklaim operator lain; klaim dulu")
         r.status = status
         if status == "dikirim_manual":
             r.kirim_at = utcnow()
@@ -613,6 +730,11 @@ def lapor_status(report_id: int, payload: dict, db: Session = Depends(get_db),
                 c = db.get(Candidate, it.candidate_id)
                 if c and c.status == "disetujui_dilaporkan":
                     c.status = "sudah_dilaporkan"
+        if status == "tutup":
+            for it in r.items:
+                it.active_claim = False
+            r.claimed_by = None
+            r.claimed_until = None
     resmi = payload.get("status_resmi")
     if resmi:
         if resmi not in OFFICIAL_STATUSES:
@@ -620,6 +742,10 @@ def lapor_status(report_id: int, payload: dict, db: Session = Depends(get_db),
         r.status_resmi = resmi
         r.alasan_resmi = str(payload.get("alasan_resmi", ""))[:2000] or None
         r.hasil_verifikasi_diimpor_at = utcnow()
+        for it in r.items:
+            if it.status_resmi is None:
+                it.status_resmi = resmi
+                it.alasan_resmi = r.alasan_resmi
     if payload.get("catatan"):
         r.catatan = str(payload["catatan"])[:2000]
     from .rekam import audit
@@ -629,12 +755,34 @@ def lapor_status(report_id: int, payload: dict, db: Session = Depends(get_db),
     return {"status": r.status, "status_resmi": r.status_resmi}
 
 
+@router.post("/lapor/reports/{report_id}/items/{candidate_id}/status")
+def lapor_item_status(report_id: int, candidate_id: int, payload: dict,
+                      db: Session = Depends(get_db),
+                      user: User = Depends(require_perm("lapor:manage"))):
+    it = db.scalar(select(ReportItem).where(ReportItem.report_id == report_id,
+                                            ReportItem.candidate_id == candidate_id))
+    if it is None:
+        raise HTTPException(404, "item laporan tidak ditemukan")
+    resmi = payload.get("status_resmi")
+    if resmi not in OFFICIAL_STATUSES:
+        raise HTTPException(400, "status resmi tidak dikenal")
+    it.status_resmi = resmi
+    it.alasan_resmi = str(payload.get("alasan_resmi", ""))[:2000] or None
+    from .rekam import audit
+    audit(db, "lapor", "status_item_ubah",
+          subjek=f"report#{report_id}/cand#{candidate_id}",
+          detail={"status_resmi": resmi}, user_id=user.id)
+    db.commit()
+    return {"status_resmi": it.status_resmi}
+
+
 # --- Rekam -----------------------------------------------------------------
 
 @router.get("/rekam/audit")
 def rekam_audit(modul: str | None = None, aksi: str | None = None,
                 user_id: int | None = None, page: int = 1, per_page: int = 50,
-                db: Session = Depends(get_db), user: User = Depends(get_user)):
+                db: Session = Depends(get_db),
+                user: User = Depends(require_perm("rekam:read"))):
     stmt = select(AuditLog)
     if modul:
         stmt = stmt.where(AuditLog.modul == modul)
@@ -653,7 +801,7 @@ def rekam_audit(modul: str | None = None, aksi: str | None = None,
 
 @router.get("/rekam/security-events")
 def rekam_security(page: int = 1, per_page: int = 50, db: Session = Depends(get_db),
-                   user: User = Depends(get_user)):
+                   user: User = Depends(require_perm("rekam:read"))):
     rows = db.scalars(select(SecurityEvent).order_by(SecurityEvent.id.desc())
                       .offset((page - 1) * per_page).limit(min(200, per_page))).all()
     return {"items": [{"id": e.id, "ts": e.ts.isoformat() if e.ts else None,
@@ -664,26 +812,20 @@ def rekam_security(page: int = 1, per_page: int = 50, db: Session = Depends(get_
 # --- Pengaturan & Nalar ----------------------------------------------------
 
 @router.get("/settings")
-def settings_list(db: Session = Depends(get_db), user: User = Depends(get_user)):
+def settings_list(db: Session = Depends(get_db),
+                  user: User = Depends(require_perm("settings:read"))):
     return {"settings": {s.key: s.value for s in db.scalars(select(SystemSetting)).all()}}
 
 
 @router.post("/settings")
-def settings_set(payload: dict, db: Session = Depends(get_db),
-                 user: User = Depends(get_user)):
-    if user.role != "admin":
-        raise HTTPException(403, "hanya admin")
+def settings_set(payload: dict, request: Request, db: Session = Depends(get_db),
+                 user: User = Depends(require_perm("settings:write"))):
     key, value = str(payload.get("key", "")), str(payload.get("value", ""))
-    if key in ("mode",):
-        if value not in ("simulasi", "investigasi", "kompetisi"):
-            raise HTTPException(400, "mode tidak dikenal")
-    elif key == "ai.provider":
+    if key in ("mode", "izin.jaringan", "izin.sumber", "verifikasi.aturan_kompetisi"):
+        raise HTTPException(400, "kunci sensitif; gunakan endpoint khusus")
+    if key == "ai.provider":
         if value not in ("none", "echo", "ollama", "deepseek", "netra"):
             raise HTTPException(400, "provider AI tidak dikenal")
-    if key == "mode" and value == "kompetisi":
-        jadwal = db.get(SystemSetting, "jadwal.kompetisi")
-        if not jadwal or "diverifikasi" not in (jadwal.value or ""):
-            raise HTTPException(400, "jadwal kompetisi belum diverifikasi; mode kompetisi terkunci")
     row = db.get(SystemSetting, key)
     if row is None:
         db.add(SystemSetting(key=key, value=value))
@@ -697,8 +839,78 @@ def settings_set(payload: dict, db: Session = Depends(get_db),
     return {"key": key, "value": value}
 
 
+@router.post("/settings/mode")
+def settings_mode(payload: dict, request: Request, db: Session = Depends(get_db),
+                  user: User = Depends(require_perm("settings:write"))):
+    target = str(payload.get("mode", ""))
+    profile = request.app.state.settings.profile
+    ok, detail = mode_lock.can_activate(db, profile, target)
+    if not ok:
+        raise HTTPException(403, f"mode '{target}' terkunci: {detail.get('alasan')}")
+    row = db.get(SystemSetting, "mode")
+    if row is None:
+        db.add(SystemSetting(key="mode", value=target))
+    else:
+        row.value = target
+        row.updated_by = user.id
+    from .rekam import audit
+    audit(db, "settings", "mode_diubah", subjek=target,
+          detail={"checks": detail.get("checks", {})}, user_id=user.id)
+    db.commit()
+    return {"mode": target, "checks": detail.get("checks", {})}
+
+
+@router.post("/settings/izin")
+def settings_izin(payload: dict, db: Session = Depends(get_db),
+                  user: User = Depends(require_perm("settings:write"))):
+    jenis = str(payload.get("jenis", ""))
+    if jenis not in ("jaringan", "sumber"):
+        raise HTTPException(400, "jenis izin harus 'jaringan' atau 'sumber'")
+    allowed = payload.get("allowed") is True
+    data = {"allowed": allowed, "allowed_by": user.id,
+            "allowed_at": utcnow().isoformat(),
+            "catatan": str(payload.get("catatan", ""))[:500]}
+    key = f"izin.{jenis}"
+    row = db.get(SystemSetting, key)
+    if row is None:
+        db.add(SystemSetting(key=key, value=json.dumps(data), updated_by=user.id))
+    else:
+        row.value = json.dumps(data)
+        row.updated_by = user.id
+    from .rekam import audit
+    audit(db, "settings", "izin_diubah", subjek=jenis,
+          detail={"allowed": allowed}, user_id=user.id)
+    db.commit()
+    return {key: data}
+
+
+@router.post("/settings/verifikasi-kompetisi")
+def settings_verifikasi(payload: dict, db: Session = Depends(get_db),
+                        user: User = Depends(require_perm("settings:write"))):
+    verified = payload.get("verified") is True
+    sumber = str(payload.get("sumber", "")).strip()
+    if verified and not sumber:
+        raise HTTPException(400, "sumber verifikasi wajib diisi")
+    data = {"verified": verified, "verified_by": user.id,
+            "verified_at": utcnow().isoformat(), "sumber": sumber,
+            "ringkasan": str(payload.get("ringkasan", ""))[:1000]}
+    row = db.get(SystemSetting, "verifikasi.aturan_kompetisi")
+    if row is None:
+        db.add(SystemSetting(key="verifikasi.aturan_kompetisi",
+                             value=json.dumps(data), updated_by=user.id))
+    else:
+        row.value = json.dumps(data)
+        row.updated_by = user.id
+    from .rekam import audit
+    audit(db, "settings", "verifikasi_aturan_diubah", subjek=sumber,
+          detail={"verified": verified}, user_id=user.id)
+    db.commit()
+    return data
+
+
 @router.get("/nalar/providers")
-def nalar_providers(db: Session = Depends(get_db), user: User = Depends(get_user)):
+def nalar_providers(db: Session = Depends(get_db),
+                    user: User = Depends(require_perm("settings:read"))):
     from .models import AIProvider
     return {"providers": [
         {"slug": p.slug, "nama": p.nama, "tipe": p.tipe, "model": p.model,
@@ -708,23 +920,22 @@ def nalar_providers(db: Session = Depends(get_db), user: User = Depends(get_user
 
 @router.post("/nalar/providers/{slug}/enable")
 def nalar_provider_toggle(slug: str, payload: dict, db: Session = Depends(get_db),
-                          user: User = Depends(get_user)):
+                          user: User = Depends(require_perm("settings:write"))):
     from .models import AIProvider
     p = db.scalar(select(AIProvider).where(AIProvider.slug == slug))
     if p is None:
         raise HTTPException(404, "provider tidak ditemukan")
-    enabled = bool(payload.get("enabled", True))
+    enabled = payload.get("enabled") is True
     if enabled and not p.available:
         raise HTTPException(400, "provider belum tersedia (belum diverifikasi)")
     p.enabled = enabled
-    if enabled and not p.enabled and p.enabled:  # no-op guard
-        pass
     if enabled:
         row = db.get(SystemSetting, "ai.provider")
         if row is None:
-            db.add(SystemSetting(key="ai.provider", value=slug))
+            db.add(SystemSetting(key="ai.provider", value=slug, updated_by=user.id))
         else:
             row.value = slug
+            row.updated_by = user.id
     from .rekam import audit
     audit(db, "nalar", "provider_diubah", subjek=slug, detail={"enabled": enabled},
           user_id=user.id)
@@ -735,6 +946,5 @@ def nalar_provider_toggle(slug: str, payload: dict, db: Session = Depends(get_db
 @router.post("/pipeline/process")
 def pipeline_process(payload: dict | None, request: Request, db: Session = Depends(get_db),
                      user: User = Depends(require_perm("pipeline:run"))):
-    """Proses sinkron s.d. N job (untuk mode simulasi / pengujian)."""
     n = int((payload or {}).get("limit", 50))
     return {"diproses": process_jobs_once(db, request.app.state.settings, limit=min(500, n))}

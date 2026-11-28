@@ -150,7 +150,11 @@ def main() -> int:
     ai = "none"
     if "--ai" in sys.argv:
         ai = sys.argv[sys.argv.index("--ai") + 1]
+    dataset = "sites.json"
+    if "--dataset" in sys.argv:
+        dataset = sys.argv[sys.argv.index("--dataset") + 1]
     settings, engine = _fresh_env(tmp)
+    settings.fixtures_file = dataset
     settings.ai_default_provider = ai
     results = run(settings, engine)
     if keep:

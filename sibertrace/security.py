@@ -1,17 +1,18 @@
-"""Tameng: autentikasi sesi, otorisasi role, rate limit, security headers."""
+"""Tameng: autentikasi sesi, otorisasi role, rate limit, CSRF, security headers."""
 from __future__ import annotations
 
 import secrets
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request, Response
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import ROLE_PERMS, Session as SessionRow, User, utcnow
 
 COOKIE_NAME = "sibertrace_session"
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 def verify_session(db: Session, token: str) -> User | None:
@@ -53,6 +54,19 @@ def require_perm(perm: str):
     return dep
 
 
+def same_origin(request: Request) -> bool:
+    """CSRF: untuk metode yang mengubah data, Origin/Referer harus same-origin."""
+    origin = request.headers.get("origin") or request.headers.get("referer")
+    if not origin:
+        return False
+    try:
+        p = urlsplit(origin)
+    except ValueError:
+        return False
+    host = request.headers.get("host", "")
+    return p.netloc == host
+
+
 class RateLimiter:
     """Fixed window per IP (in-memory). Sufficient untuk satu proses lokal."""
 
@@ -68,20 +82,21 @@ class RateLimiter:
         if win_start < win:
             win_start, count = win, 0
         count += 1
-        if count > self.per_min:
-            self._hits[ip] = (win_start, count)
-            return False
         self._hits[ip] = (win_start, count)
-        return True
+        return count <= self.per_min
 
 
 def security_headers(resp: Response) -> None:
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
-    resp.headers.setdefault("Content-Security-Policy",
-                            "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                            "script-src 'self' 'unsafe-inline'")
+    resp.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+        "form-action 'self'; frame-ancestors 'none'",
+    )
 
 
 def constant_time_ok(a: str, b: str) -> bool:

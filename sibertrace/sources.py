@@ -111,7 +111,7 @@ def get_adapter(slug: str, settings) -> BaseSourceAdapter:
 def import_urls(db: Session, urls: list[str], source_id: int | None = None,
                 kategori_andaian: str | None = None, catatan: str = "",
                 simulasi: bool = True, user_id: int | None = None,
-                ip: str | None = None) -> dict:
+                ip: str | None = None, profile: str = "simulasi") -> dict:
     """Saring awal: validasi + dedupe kunci kompetisi + kuota sumber.
 
     Hasil per URL: dibuat | duplikat | invalid | kuota_tercapai.
@@ -120,8 +120,18 @@ def import_urls(db: Session, urls: list[str], source_id: int | None = None,
     source = db.get(Source, source_id) if source_id else None
     hasil: list[dict] = []
     ringkasan = {"dibuat": 0, "duplikat": 0, "invalid": 0, "kuota_tercapai": 0}
+    # ST-006: data sintetis tidak boleh masuk ke profil investigasi/kompetisi.
+    if simulasi and profile != "simulasi":
+        return {"hasil": [], "ringkasan":
+                {"dibuat": 0, "duplikat": 0, "invalid": len(urls), "kuota_tercapai": 0},
+                "error": "data simulasi ditolak pada profil non-simulasi"}
     for raw in urls:
-        raw = (raw or "").strip()
+        if not isinstance(raw, str):
+            hasil.append({"url": str(raw)[:300], "status": "invalid",
+                          "error": "URL harus berupa teks"})
+            ringkasan["invalid"] += 1
+            continue
+        raw = raw.strip()
         if not raw:
             continue
         err = validate_competition_url(raw)

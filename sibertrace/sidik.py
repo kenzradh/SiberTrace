@@ -1,14 +1,13 @@
-"""Sidik: state machine review manusia + klaim antrean (pencegahan kerja ganda).
+"""Sidik: state machine review manusia + klaim antrean atomik.
 
-Tidak ada kandidat yang bisa menjadi `disetujui_dilaporkan` kecuali melalui
-transisi yang dicatat (baris Review) oleh pengguna ber-role review.
-Aturan klaim: setiap transisi dari status antrean mensyaratkan klaim hidup
-milik pengguna yang mentransisikan.
+Klaim memakai UPDATE bersyarat sehingga dua reviewer tidak bisa mengklaim
+kandidat yang sama secara bersamaan.
 """
 from __future__ import annotations
 
 from datetime import timedelta
 
+from sqlalchemy import or_, update
 from sqlalchemy.orm import Session
 
 from .models import ALLOWED_TRANSITIONS, Candidate, Review, utcnow
@@ -20,30 +19,35 @@ _NEEDS_CLAIM = {"menunggu_pemeriksaan", "sedang_dianalisis",
 
 
 def claim_candidate(db: Session, cand: Candidate, user_id: int) -> None:
-    """Klaim kandidat. Klaim kadaluarsa dapat diambil alih."""
     now = utcnow()
-    if cand.claimed_by == user_id:
-        cand.claimed_until = now + CLAIM_TTL
-        return
-    if cand.claimed_by is not None and cand.claimed_until and cand.claimed_until > now:
+    res = db.execute(update(Candidate).where(
+        Candidate.id == cand.id,
+        or_(Candidate.claimed_by.is_(None), Candidate.claimed_by == user_id,
+            Candidate.claimed_until.is_(None), Candidate.claimed_until < now),
+    ).values(claimed_by=user_id, claimed_until=now + CLAIM_TTL))
+    db.commit()
+    if res.rowcount != 1:
         raise PermissionError("kandidat sedang diklaim reviewer lain; klaim belum kadaluarsa")
-    cand.claimed_by = user_id
-    cand.claimed_until = now + CLAIM_TTL
+    db.refresh(cand)
     audit_fn(db, "sidik", "klaim", subjek=f"cand#{cand.id}", user_id=user_id)
+    db.commit()
 
 
 def release_candidate(db: Session, cand: Candidate, user_id: int) -> None:
-    if cand.claimed_by != user_id:
+    res = db.execute(update(Candidate).where(
+        Candidate.id == cand.id, Candidate.claimed_by == user_id,
+    ).values(claimed_by=None, claimed_until=None))
+    db.commit()
+    if res.rowcount != 1:
         raise PermissionError("bukan pemilik klaim")
-    cand.claimed_by = None
-    cand.claimed_until = None
+    db.refresh(cand)
     audit_fn(db, "sidik", "lepas_klaim", subjek=f"cand#{cand.id}", user_id=user_id)
+    db.commit()
 
 
 def transition(db: Session, cand: Candidate, ke: str, alasan: str = "",
                catatan: str = "", user_id: int | None = None,
                mesin: bool = False) -> tuple[bool, str | None]:
-    """Transisi status dengan validasi state machine + riwayat (Review)."""
     dari = cand.status
     if ke not in ALLOWED_TRANSITIONS.get(dari, set()):
         return False, f"transisi {dari} -> {ke} tidak diizinkan"

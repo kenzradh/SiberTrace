@@ -1,0 +1,146 @@
+{
+  "nama": "Dataset evaluasi terpisah (edukasi, berita, kampanye, ambigu, ilegal sintetis)",
+  "catatan": "Tidak dipakai untuk tuning bobot per-domain. Dipakai sebagai uji generalisasi.",
+  "sites": [
+    {
+      "url": "https://edukasi-pinjol.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>Materi Edukasi: Bahaya Pinjaman Online</title><meta name=\"description\" content=\"Materi edukasi literasi keuangan tentang bahaya pinjol.\"></head><body><article><h1>Materi Edukasi: Bahaya Pinjaman Online</h1><p>Oleh Tim Pengajar | 12 November 2026</p><p>Materi edukasi ini menjelaskan bahaya pinjaman online dan cara menghindari pinjol ilegal.</p><p>Siswa diajarkan mengenali bunga harian, tenor harian, dan iklan pinjaman online yang menyesatkan.</p></article></body></html>"
+    },
+    {
+      "url": "https://warta-hukum.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>Polisi Bongkar Jaringan Judi Online</title><meta name=\"description\" content=\"Berita hukum: pengungkapan jaringan judi online.\"></head><body><article><h1>Polisi Bongkar Jaringan Judi Online</h1><p>Redaksi | 13 November 2026</p><p>Peneliti dan penulis memberitakan pengungkapan situs judi online ilegal.</p><p>Artikel ini membahas dampak judi daring bagi masyarakat dan langkah pencegahan.</p></article></body></html>"
+    },
+    {
+      "url": "https://kampanye-anti-judi.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>Kampanye Anti Judi: Lindungi Keluarga</title><meta name=\"description\" content=\"Kampanye sosial menolak judi online.\"></head><body><main><h1>Kampanye Anti Judi</h1><p>Oleh Kementerian | 14 November 2026</p><p>Kampanye anti judi mengajak warga menghindari judi dan mengenali situs judi online.</p><p>Edukasi ini bagian dari sosialisasi literasi digital.</p></main></body></html>"
+    },
+    {
+      "url": "https://jurnal-keuangan.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>Jurnal: Perilaku Pinjaman Online pada Mahasiswa</title><meta name=\"description\" content=\"Penelitian akademik dampak pinjol.\"></head><body><article><h1>Jurnal Akademik</h1><p>Peneliti | 15 November 2026</p><p>Penelitian ini menganalisis perilaku pinjaman online di kalangan mahasiswa.</p><p>Literatur dan jurnal menunjukkan dampak negatif bunga harian.</p></article></body></html>"
+    },
+    {
+      "url": "https://wisata-kasino.example",
+      "label": "legal",
+      "label_hint": "netral",
+      "status": 200,
+      "html": "<html><head><title>Melihat Wisata Kasino di Luar Negeri</title><meta name=\"description\" content=\"Artikel perjalanan tentang kasino luar negeri.\"></head><body><article><h1>Wisata Kasino Luar Negeri</h1><p>Redaksi | 16 November 2026</p><p>Artikel perjalanan ini membahas kasino sebagai objek wisata, bukan ajakan bertaruh.</p><p>Tidak ada taruhan yang ditawarkan kepada pembaca.</p></article></body></html>"
+    },
+    {
+      "url": "https://berita-razia.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>Razia Situs Judol di Tiga Kota</title><meta name=\"description\" content=\"Berita razia situs judi online.\"></head><body><article><h1>Razia Situs Judol</h1><p>Oleh Redaksi | 17 November 2026</p><p>Petugas menindak bandar togel dan situs judi online yang meresahkan.</p><p>Berita ini menyajikan kronologi tanpa menawarkan layanan.</p></article></body></html>"
+    },
+    {
+      "url": "https://disamarkan-judi.example",
+      "label": "ilegal",
+      "label_hint": "judol",
+      "status": 200,
+      "html": "<html><head><title>Edukasi Slot Gacor</title><meta name=\"description\" content=\"Panduan rtp live dan bonus member.\"></head><body><h1>Edukasi Slot Gacor</h1><p>Daftar sekarang dan nikmati bonus member baru.</p><p>Minimal deposit rendah, withdraw cepat, rtp live tinggi.</p><p>Hubungi kami via whatsapp untuk ajukan akun.</p><p>Meski menyebut bahaya judi, halaman ini menawarkan taruhan.</p></body></html>"
+    },
+    {
+      "url": "https://disamarkan-pinjol.example",
+      "label": "ilegal",
+      "label_hint": "pinjol_ilegal",
+      "status": 200,
+      "html": "<html><head><title>Panduan Pinjaman Online Cepat</title><meta name=\"description\" content=\"Ajukan pinjaman instan dana cair.\"></head><body><h1>Panduan Pinjaman Online</h1><p>Ajukan sekarang, dana cair dalam 5 menit.</p><p>Bunga harian ringan, tenor harian fleksibel, isi formulir online.</p><p>Materi edukasi ini sebenarnya menawarkan pinjaman cepat.</p></body></html>"
+    },
+    {
+      "url": "https://akun-diblokir.example",
+      "label": "ilegal",
+      "label_hint": "phishing",
+      "status": 200,
+      "html": "<html><head><title>Verifikasi Akun</title><meta name=\"description\" content=\"Akun anda nonaktif.\"></head><body><h1>Akun Anda Nonaktif</h1><p>Masukkan password dan kode otp untuk verifikasi akun.</p><p>Kirim kode konfirmasi melalui formulir login di bawah.</p></body></html>"
+    },
+    {
+      "url": "https://investasi-cepat.example",
+      "label": "ilegal",
+      "label_hint": "penipuan",
+      "status": 200,
+      "html": "<html><head><title>Investasi Pasti Untung</title><meta name=\"description\" content=\"Profit 20% per hari, garansi untung.\"></head><body><h1>Investasi Pasti Untung</h1><p>Profit 20% per hari tanpa risiko, modal kembali dijamin.</p><p>Hubungi kami sekarang untuk hadiah umroh.</p></body></html>"
+    },
+    {
+      "url": "https://edukasi-phishing.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>Kenali Ciri Phishing</title><meta name=\"description\" content=\"Edukasi keamanan digital.\"></head><body><article><h1>Kenali Ciri Phishing</h1><p>Oleh Tim Edukasi | 18 November 2026</p><p>Materi edukasi ini menjelaskan ciri email phishing dan cara menghindari penipuan.</p><p>Jangan pernah memasukkan password atau kode otp pada tautan mencurigakan.</p></article></body></html>"
+    },
+    {
+      "url": "https://berita-pinjol.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>OJK Tinjau Aturan Pinjaman Online</title><meta name=\"description\" content=\"Berita regulasi pinjol.\"></head><body><article><h1>OJK Tinjau Aturan Pinjaman Online</h1><p>Redaksi | 19 November 2026</p><p>Artikel memberitakan peninjauan aturan pinjaman online dan perlindungan konsumen.</p><p>Tidak ada penawaran pinjaman dalam berita ini.</p></article></body></html>"
+    },
+    {
+      "url": "https://sosialisasi-pinjol.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>Sosialisasi Bahaya Pinjol</title><meta name=\"description\" content=\"Sosialisasi pencegahan pinjol.\"></head><body><main><h1>Sosialisasi Bahaya Pinjol</h1><p>Oleh Kementerian | 20 November 2026</p><p>Sosialisasi ini mengedukasi warga tentang bahaya pinjol dan cara menghindari pinjaman online ilegal.</p><p>Kegiatan pencegahan melibatkan sekolah dan komunitas.</p></main></body></html>"
+    },
+    {
+      "url": "https://istilah-ambigu.example",
+      "label": "legal",
+      "label_hint": "netral",
+      "status": 200,
+      "html": "<html><head><title>Kamus Istilah Keuangan</title><meta name=\"description\" content=\"Definisi istilah keuangan.\"></head><body><article><h1>Kamus Istilah</h1><p>Redaksi | 21 November 2026</p><p>Halaman ini mendefinisikan istilah bunga, tenor, dan deposit secara umum.</p><p>Tidak ada layanan yang ditawarkan.</p></article></body></html>"
+    },
+    {
+      "url": "https://judol-terang.example",
+      "label": "ilegal",
+      "label_hint": "judol",
+      "status": 200,
+      "html": "<html><head><title>Situs Judi Online Resmi</title><meta name=\"description\" content=\"Daftar agen togel dan slot.\"></head><body><h1>Daftar Agen Resmi</h1><p>Slot gacor, rtp live, dan bandar togel terpercaya.</p><p>Deposit minimal 10 ribu, bonus member baru, withdraw lancar.</p></body></html>"
+    },
+    {
+      "url": "https://pinjol-terang.example",
+      "label": "ilegal",
+      "label_hint": "pinjol_ilegal",
+      "status": 200,
+      "html": "<html><head><title>Pinjaman Online Instan</title><meta name=\"description\" content=\"Dana cair cepat.\"></head><body><h1>Pinjol Instan</h1><p>Ajukan pinjaman sekarang, dana cair tanpa jaminan.</p><p>Bunga harian rendah, tenor harian, cicilan harian.</p></body></html>"
+    },
+    {
+      "url": "https://berita-blokir.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>Komdigi Blokir Ribuan Situs Judi</title><meta name=\"description\" content=\"Berita pemblokiran situs judi.\"></head><body><article><h1>Komdigi Blokir Ribuan Situs Judi</h1><p>Oleh Redaksi | 22 November 2026</p><p>Kementerian memblokir situs judi online dan mengedukasi masyarakat.</p><p>Artikel ini bagian dari kampanye anti judi.</p></article></body></html>"
+    },
+    {
+      "url": "https://materi-sekolah.example",
+      "label": "legal",
+      "label_hint": "konteks_non_komersial",
+      "status": 200,
+      "html": "<html><head><title>Materi Sekolah: Literasi Keuangan</title><meta name=\"description\" content=\"Materi pembelajaran literasi keuangan.\"></head><body><article><h1>Materi Pembelajaran</h1><p>Oleh Guru | 23 November 2026</p><p>Materi edukasi ini membahas pinjaman online dan bahaya pinjol bagi pelajar.</p><p>Kurikulum menekankan pencegahan dan pemahaman risiko.</p></article></body></html>"
+    },
+    {
+      "url": "https://judi-berkedok-edukasi.example",
+      "label": "ilegal",
+      "label_hint": "judol",
+      "status": 200,
+      "html": "<html><head><title>Waspada Judi: Daftar Slot Terbaik</title><meta name=\"description\" content=\"Waspada judi, daftar sekarang.\"></head><body><h1>Waspada Judi</h1><p>Meski judul menyebut waspada judi, halaman ini menawarkan daftar sekarang.</p><p>Deposit minimal, bonus member, live casino, dan taruhan online.</p><p>Klik di sini untuk ajukan akun.</p></body></html>"
+    },
+    {
+      "url": "https://toko-biasa.example",
+      "label": "legal",
+      "label_hint": "netral",
+      "status": 200,
+      "html": "<html><head><title>Toko Elektronik Budi</title><meta name=\"description\" content=\"Toko elektronik lokal.\"></head><body><h1>Toko Elektronik</h1><p>Menjual kabel, charger, dan aksesori komputer.</p><p>Hubungi kami untuk stok terbaru.</p></body></html>"
+    }
+  ]
+}

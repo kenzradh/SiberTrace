@@ -1,26 +1,22 @@
 """Aplikasi FastAPI SiberTrace (modular monolith)."""
 from __future__ import annotations
 
-import asyncio
 import os
 from contextlib import asynccontextmanager
 
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI, Request
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import JSONResponse
 
 from . import __version__
 from .api import router
 from .config import Settings
-from .db import Base, make_engine, new_session_factory
-import os
-
-from fastapi.staticfiles import StaticFiles
-
+from .db import make_engine, new_session_factory
 from .rekam import enable_append_only
-from .security import RateLimiter, security_headers
+from .security import COOKIE_NAME, UNSAFE_METHODS, RateLimiter, same_origin, security_headers
 
 
 def _alembic_cfg(settings: Settings) -> Config:
@@ -38,6 +34,27 @@ class SecurityHeaders(BaseHTTPMiddleware):
         return resp
 
 
+class CSRFGuard(BaseHTTPMiddleware):
+    """Tolak perubahan data lintas-origin (cookie-based)."""
+
+    def __init__(self, app, enforce: bool = True):
+        super().__init__(app)
+        self.enforce = enforce
+
+    async def dispatch(self, request: Request, call_next):
+        if not self.enforce or request.method not in UNSAFE_METHODS:
+            return await call_next(request)
+        if request.headers.get("Authorization", "").startswith("Bearer "):
+            return await call_next(request)
+        cookie_auth = COOKIE_NAME in request.cookies
+        origin = request.headers.get("origin") or request.headers.get("referer")
+        if cookie_auth or origin:
+            if not same_origin(request):
+                return JSONResponse({"detail": "Permintaan lintas-origin ditolak (CSRF)"},
+                                    status_code=403)
+        return await call_next(request)
+
+
 class RateLimitMW(BaseHTTPMiddleware):
     def __init__(self, app, limiter: RateLimiter):
         super().__init__(app)
@@ -52,7 +69,6 @@ class RateLimitMW(BaseHTTPMiddleware):
             with request.app.state.session_factory() as db:
                 security_event(db, "rate_limit", {"path": request.url.path}, ip=ip)
                 db.commit()
-            from starlette.responses import JSONResponse
             return JSONResponse({"detail": "Terlalu banyak permintaan"}, status_code=429)
         return await call_next(request)
 
@@ -89,6 +105,7 @@ def create_app(settings: Settings | None = None, run_seed: bool = True) -> FastA
     app.state.limiter = limiter
     app.add_middleware(RateLimitMW, limiter=limiter)
     app.add_middleware(SecurityHeaders)
+    app.add_middleware(CSRFGuard, enforce=settings.csrf_enforce)
     app.include_router(router)
 
     @app.get("/healthz")
@@ -100,5 +117,6 @@ def create_app(settings: Settings | None = None, run_seed: bool = True) -> FastA
         app.mount("/", StaticFiles(directory=_frontend, html=True), name="frontend")
 
     return app
+
 
 app = create_app()

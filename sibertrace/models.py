@@ -7,8 +7,8 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import (Boolean, CheckConstraint, DateTime, Float, ForeignKey,
-                        Integer, String, Text, UniqueConstraint, create_engine,
-                        event)
+                        Index, Integer, String, Text, UniqueConstraint, create_engine,
+                        event, text)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -60,12 +60,18 @@ OFFICIAL_STATUSES = ["belum_dikirim", "menunggu_penilaian", "valid", "ditolak", 
 ROLE_PERMS = {
     "admin": {"*"},
     "analyst": {"kendali:read", "jelajah:read", "jelajah:write", "pipeline:run",
-                "bukti:read", "lapor:read", "rekam:read", "settings:read"},
-    "reviewer": {"kendali:read", "jelajah:read", "sidik:review", "bukti:write",
-                 "bukti:read", "lapor:read", "rekam:read"},
+                "sidik:read", "bukti:read", "bukti:write", "lapor:read",
+                "rekam:read", "settings:read"},
+    "reviewer": {"kendali:read", "jelajah:read", "sidik:read", "sidik:review",
+                 "bukti:read", "bukti:write", "lapor:read", "rekam:read",
+                 "settings:read"},
     "operator": {"kendali:read", "jelajah:read", "sidik:read", "bukti:read",
-                 "lapor:manage", "rekam:read"},
+                 "lapor:read", "lapor:manage", "rekam:read"},
 }
+
+# Status laporan yang dianggap aktif (satu kandidat hanya boleh ada di satu
+# laporan aktif; riwayat laporan lama tetap tersimpan).
+ACTIVE_REPORT_STATUSES = {"draft", "siap_kirim", "dikirim_manual"}
 
 
 class User(Base):
@@ -193,6 +199,9 @@ class Job(Base):
     max_attempts: Mapped[int] = mapped_column(Integer, default=3)
     next_retry_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    lease_owner: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     mulai: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     selesai: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -283,8 +292,28 @@ class Evidence(Base):
     pii_dimasking: Mapped[bool] = mapped_column(Boolean, default=False)
     catatan: Mapped[str] = mapped_column(Text, default="")
     lengkap: Mapped[bool] = mapped_column(Boolean, default=True)
+    pipeline_version: Mapped[int] = mapped_column(Integer, default=1)
+    integrity_status: Mapped[str] = mapped_column(String(24), default="belum_diperiksa")
+    integrity_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     candidate: Mapped[Candidate] = relationship(back_populates="evidence")
+    checks: Mapped[list["EvidenceCheck"]] = relationship(back_populates="evidence")
+
+
+class EvidenceCheck(Base):
+    """Riwayat pemeriksaan integritas bukti (append-only secara praktik)."""
+    __tablename__ = "evidence_checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    evidence_id: Mapped[int] = mapped_column(ForeignKey("evidence.id"), index=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    status: Mapped[str] = mapped_column(String(16))  # valid|invalid|hilang
+    hash_expected: Mapped[str] = mapped_column(String(64), default="")
+    hash_actual: Mapped[str] = mapped_column(String(64), default="")
+    checked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+    evidence: Mapped[Evidence] = relationship(back_populates="checks")
 
 
 class Review(Base):
@@ -311,6 +340,8 @@ class Report(Base):
     status_resmi: Mapped[str | None] = mapped_column(String(32), nullable=True)
     alasan_resmi: Mapped[str | None] = mapped_column(Text, nullable=True)
     hasil_verifikasi_diimpor_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    claimed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    claimed_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     dibuat_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     dikirim_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -326,8 +357,16 @@ class ReportItem(Base):
     url: Mapped[str] = mapped_column(String(512))
     catatan: Mapped[str] = mapped_column(Text, default="")
     dikirim_manual_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    active_claim: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    status_resmi: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    alasan_resmi: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    __table_args__ = (UniqueConstraint("report_id", "candidate_id", name="uq_report_item"),)
+    __table_args__ = (
+        UniqueConstraint("report_id", "candidate_id", name="uq_report_item"),
+        # Constraint DB: satu kandidat hanya boleh berada di satu laporan aktif.
+        Index("uq_report_item_active_candidate", "candidate_id", unique=True,
+              sqlite_where=text("active_claim = 1")),
+    )
 
     report: Mapped[Report] = relationship(back_populates="items")
 

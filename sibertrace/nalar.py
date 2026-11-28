@@ -53,6 +53,31 @@ KONTEKS = {
 }
 HOST_SIGNALS = {".go.id": 50}
 
+# Sinyal pencegahan/edukasi: konten yang MEMBAHAS bahaya, bukan menawarkan.
+# Wajib disertai tidak adanya niat transaksional agar tidak mudah diakali.
+PENCEGAHAN = {
+    "bahaya pinjol": 12, "bahaya pinjaman": 12, "bahaya judi": 12,
+    "bahaya judol": 12, "menghindari pinjol": 12, "menghindari pinjaman": 10,
+    "menghindari judi": 12, "waspada pinjol": 10, "waspada judi": 10,
+    "kenali pinjol": 8, "literasi keuangan": 8, "edukasi keuangan": 8,
+    "materi edukasi": 8, "kurikulum": 6, "siswa diajarkan": 10,
+    "dampak negatif": 8, "pencegahan": 8, "sosialisasi": 6,
+}
+REPORTASE = {
+    "memberitakan": 10, "dilansir": 10, "kronologi": 8, "kasus": 6,
+    "menindak": 10, "membongkar": 10, "merazia": 10, "razia": 8,
+    "diblokir": 8, "pemblokiran": 8, "petugas": 6, "wartawan": 8,
+    "redaksi": 6, "peneliti": 8, "penelitian": 8, "jurnal": 8,
+    "akademik": 6, "berita": 8,
+}
+TRANSAKSI = {
+    "daftar sekarang": 10, "daftar di sini": 10, "ajukan sekarang": 10,
+    "ajukan pinjaman": 8, "deposit": 8, "withdraw": 6, "hubungi kami": 8,
+    "whatsapp": 8, "klik di sini": 8, "download aplikasi": 8, "isi formulir": 8,
+    "bonus new member": 10, "minimal deposit": 10, "proses cepat": 6,
+    "cair dalam": 8, "langsung cair": 8,
+}
+
 ILLEGAL_TABLES = {"judol": JUDOL, "pinjol_ilegal": PINJOL, "penipuan": PENIPUAN, "phishing": PHISHING}
 _CATEGORY_ALIASES = {
     "judi online": "judol", "judi": "judol", "judol": "judol",
@@ -87,6 +112,8 @@ class Classification:
     injection_suspect: bool = False
     editorial: int = 0
     transaksional: int = 0
+    pencegahan: int = 0
+    cta: int = 0
     dasar_kategori: str = "netral"   # kategori sebelum override konteks
     ai_diterapkan: bool = False
 
@@ -162,6 +189,17 @@ def classify(title: str, meta_desc: str, text: str, host: str, http_status: int 
     ctx = min(100, ctx)
     context_risk = 100 - ctx
 
+    # 3b) Konteks pencegahan vs niat transaksional (generik, bukan per-domain).
+    # Konten edukasi yang membahas bahaya TIDAK boleh dinilai sebagai penawaran,
+    # tetapi hanya jika tidak ada ajakan bertransaksi. Situs penipuan yang
+    # menyisipkan kata "edukasi" tetap tertangkap oleh sinyal transaksional.
+    prevent = _raw_score(norm, PENCEGAHAN)
+    cta = _raw_score(norm, TRANSAKSI)
+    reportase = _raw_score(norm, REPORTASE)
+    c.pencegahan, c.cta = prevent, cta
+    pencegahan_dominan = prevent >= 10 and cta == 0 and editor >= 1
+    reportase_dominan = reportase >= 16 and cta == 0 and editor >= 1
+
     # 4) Kualitas bukti
     if http_status == 404:
         bukti = 50
@@ -186,12 +224,23 @@ def classify(title: str, meta_desc: str, text: str, host: str, http_status: int 
         c.alasan.append(f"indikasi prompt injection: {inj[:4]}")
 
     # Kategori akhir (override konteks)
-    if ctx >= 60 or (ctx >= 35 and editor >= 2):
+    if ctx >= 60 or (ctx >= 35 and editor >= 2) or pencegahan_dominan or reportase_dominan:
         c.kategori = "konteks_non_komersial"
-        c.alasan.append(
-            f"konteks non-komersial dominan (skor {ctx}, redaksional {editor}); "
-            f"kategori dasar '{dasar}' diredam"
-        )
+        if reportase_dominan and not pencegahan_dominan and ctx < 60:
+            c.alasan.append(
+                f"konteks reportase/berita dominan (skor {reportase}, tanpa ajakan "
+                f"transaksi); kategori dasar '{dasar}' diredam"
+            )
+        elif pencegahan_dominan and ctx < 60:
+            c.alasan.append(
+                f"konteks pencegahan/edukasi dominan (skor {prevent}, tanpa ajakan "
+                f"transaksi); kategori dasar '{dasar}' diredam"
+            )
+        else:
+            c.alasan.append(
+                f"konteks non-komersial dominan (skor {ctx}, redaksional {editor}); "
+                f"kategori dasar '{dasar}' diredam"
+            )
     elif c.kategori_score >= MIN_KATEGORI_RAW:
         c.kategori = dasar
         c.alasan.append(f"frasa kategori '{dasar}' mendominasi (bobot mentah {c.kategori_score})")
@@ -255,5 +304,6 @@ def to_json(c: Classification) -> str:
         "komponen": c.komponen, "alasan": c.alasan, "evidence_ref": c.evidence_ref,
         "injection_suspect": c.injection_suspect, "transaksional": c.transaksional,
         "editorial": c.editorial, "dasar_kategori": c.dasar_kategori,
+        "pencegahan": c.pencegahan, "cta": c.cta,
         "ai_diterapkan": c.ai_diterapkan,
     }, ensure_ascii=False, default=str)

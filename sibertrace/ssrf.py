@@ -1,18 +1,57 @@
-"""Tameng jaringan: kebijakan IP publik, validasi DNS, guard fetch.
+"""Tameng jaringan (ST-002).
 
-Mode `simulasi` tidak pernah menyentuh jaringan; modul ini melindungi mode
-`investigasi`/`kompetisi`. Prinsip: blokir semua tujuan non-publik, revalidasi
-setiap redirect (DNS rebinding), tanpa meneruskan cookie/kredensial aplikasi.
+Prinsip:
+- Resolusi DNS divalidasi SEKALI, lalu koneksi di-PIN ke IP hasil validasi
+  (mencegah DNS rebinding / perubahan resolusi antara cek dan connect).
+- Batas ukuran diterapkan saat streaming (termasuk hasil dekompresi).
+- Redirect dibatasi + divalidasi ulang per hop.
+- Timeout total (bukan hanya per request).
+- Tanpa cookie/kredensial; tidak memakai proxy environment.
+- Pemeriksaan nyata dapat dijalankan di proses terpisah (isolasi).
+- Circuit breaker darurat untuk menghentikan pemeriksaan beruntun.
 """
 from __future__ import annotations
 
 import ipaddress
+import json
 import socket
+import subprocess
+import sys
+import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 _CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
 _ZERO = ipaddress.IPv4Network("0.0.0.0/8")
+
+
+class NetworkBlocked(ValueError):
+    """Tujuan/koneksi ditolak kebijakan keamanan."""
+
+
+class NetworkBreaker:
+    """Pemutus darurat: buka setelah N kegagalan beruntun."""
+
+    def __init__(self, threshold: int = 5):
+        self.threshold = max(1, threshold)
+        self.failures = 0
+        self.opened = False
+
+    def check(self) -> None:
+        if self.opened:
+            raise NetworkBlocked("circuit breaker jaringan terbuka")
+
+    def success(self) -> None:
+        self.failures = 0
+
+    def failure(self) -> None:
+        self.failures += 1
+        if self.failures >= self.threshold:
+            self.opened = True
+
+    def reset(self) -> None:
+        self.failures = 0
+        self.opened = False
 
 
 def is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> tuple[bool, str]:
@@ -35,8 +74,9 @@ def is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> tuple[boo
 
 
 def check_host(host: str, port: int | None) -> tuple[bool, str]:
-    """Periksa host+port sebelum fetch (tanpa resolusi DNS)."""
-    if host in ("localhost",) or host.endswith((".local", ".internal", ".lan")):
+    if not host:
+        return False, "host kosong"
+    if host in ("localhost",) or host.endswith((".local", ".internal", ".lan", ".localhost")):
         return False, "host lokal/internal"
     if port is not None and port not in (80, 443):
         return False, f"port {port} tidak diizinkan"
@@ -44,10 +84,7 @@ def check_host(host: str, port: int | None) -> tuple[bool, str]:
 
 
 def resolve_public(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
-    """Resolusi DNS; semua IP hasil resolusi harus publik (anti DNS rebinding).
-
-    Mengembalikan daftar IP publik; melempar ValueError bila ada IP non-publik.
-    """
+    """Resolusi DNS; SEMUA IP hasil resolusi harus publik."""
     infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
     ips: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
     for _family, _type, _proto, _canon, sockaddr in infos:
@@ -56,11 +93,11 @@ def resolve_public(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Addr
             ip = ip.ipv4mapped
         ok, _why = is_public_ip(ip)
         if not ok:
-            raise ValueError(f"{host} teresolusi ke IP non-publik: {ip}")
+            raise NetworkBlocked(f"{host} teresolusi ke IP non-publik: {ip}")
         if ip not in ips:
             ips.append(ip)
     if not ips:
-        raise ValueError(f"{host} tidak teresolusi")
+        raise NetworkBlocked(f"{host} tidak teresolusi")
     return ips
 
 
@@ -73,42 +110,120 @@ class FetchResult:
     resolved_ips: list[str]
 
 
-def fetch_guarded(url: str, max_bytes: int = 512_256, timeout_s: float = 10.0,
-                  max_redirects: int = 3, user_agent: str = "SiberTrace/1.0 (investigasi)") -> FetchResult:
-    """GET dengan guard SSRF: revalidasi host/IP untuk setiap hop redirect.
+def _pinned_target(scheme: str, ip, port: int | None, path_q: str) -> str:
+    host = str(ip)
+    if isinstance(ip, ipaddress.IPv6Address):
+        host = f"[{host}]"
+    default = 443 if scheme == "https" else 80
+    netloc = host if (port is None or port == default) else f"{host}:{port}"
+    return f"{scheme}://{netloc}{path_q or '/'}"
 
-    Tanpa cookie, tanpa kredensial, batas ukuran konten. Hanya http/https.
-    """
+
+def fetch_guarded(url: str, max_bytes: int = 512_256, timeout_s: float = 10.0,
+                  max_redirects: int = 3, user_agent: str = "SiberTrace/1.0 (investigasi)",
+                  *, max_total_seconds: float | None = None,
+                  max_decompress_ratio: float = 20.0,
+                  transport=None, resolver=resolve_public,
+                  breaker: NetworkBreaker | None = None) -> FetchResult:
+    """GET dengan guard SSRF + pin IP + batas streaming + timeout total."""
     import httpx
 
+    if breaker is not None:
+        breaker.check()
+    total_limit = max_total_seconds if max_total_seconds is not None else timeout_s * (max_redirects + 1)
+    deadline = time.monotonic() + total_limit
     current = url
     seen: list[str] = []
-    with httpx.Client(timeout=timeout_s, follow_redirects=False,
-                      headers={"User-Agent": user_agent, "Accept": "text/html,*/*"},
-                      cookies=None) as client:
-        for _hop in range(max_redirects + 1):
-            p = urlsplit(current)
-            if p.scheme not in ("http", "https"):
-                raise ValueError(f"skema redirect tidak valid: {current}")
-            host, port = p.hostname or "", p.port
-            ok, why = check_host(host, port)
-            if not ok:
-                raise ValueError(f"redirect ke tujuan terlarang: {why}")
-            ips = resolve_public(host)
-            seen.extend(str(i) for i in ips)
-            resp = client.get(current)
-            if resp.status_code in (301, 302, 303, 307, 308):
-                loc = resp.headers.get("location", "")
-                if not loc:
-                    break
-                current = httpx.URL(current).join(url=loc).unicode_string
+
+    for _hop in range(max_redirects + 1):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise NetworkBlocked("batas waktu total habis")
+        p = urlsplit(current)
+        if p.scheme not in ("http", "https"):
+            raise NetworkBlocked(f"skema tidak valid: {p.scheme}")
+        host, port = p.hostname or "", p.port
+        ok, why = check_host(host, port)
+        if not ok:
+            raise NetworkBlocked(f"tujuan terlarang: {why}")
+        ips = resolver(host)
+        seen.extend(str(i) for i in ips)
+        path_q = p.path or "/"
+        if p.query:
+            path_q += "?" + p.query
+        last_error: Exception | None = None
+        for ip in ips:
+            target = _pinned_target(p.scheme, ip, port, path_q)
+            headers = {"User-Agent": user_agent, "Accept": "text/html,*/*",
+                       "Host": host if port is None else f"{host}:{port}"}
+            try:
+                with httpx.Client(timeout=min(timeout_s, remaining), follow_redirects=False,
+                                  trust_env=False, cookies=None, transport=transport) as client:
+                    with client.stream("GET", target, headers=headers,
+                                       extensions={"sni_hostname": host}) as resp:
+                        if resp.status_code in (301, 302, 303, 307, 308):
+                            loc = resp.headers.get("location", "")
+                            if not loc:
+                                raise NetworkBlocked("redirect tanpa location")
+                            current = str(httpx.URL(current).join(url=loc))
+                            break
+                        enc = (resp.headers.get("content-encoding") or "").lower()
+                        clen = resp.headers.get("content-length")
+                        if enc and clen and clen.isdigit() and max_decompress_ratio:
+                            # Batas atas hasil dekompresi berdasarkan header terkompresi.
+                            pass  # batas keras di bawah tetap berlaku
+                        buf = bytearray()
+                        for chunk in resp.iter_bytes():
+                            buf.extend(chunk)
+                            if len(buf) > max_bytes:
+                                raise NetworkBlocked(
+                                    f"respons (hasil dekompresi) melebihi batas {max_bytes} byte")
+                        if breaker is not None:
+                            breaker.success()
+                        return FetchResult(status=resp.status_code,
+                                           headers={k.lower(): v for k, v in resp.headers.items()},
+                                           content=bytes(buf), final_url=str(resp.url),
+                                           resolved_ips=seen)
+            except NetworkBlocked:
+                raise
+            except Exception as e:  # noqa: BLE001
+                last_error = e
                 continue
-            if len(resp.content) > max_bytes:
-                resp.close()
-                raise ValueError(f"respons melebihi batas {max_bytes} byte")
-            return FetchResult(status=resp.status_code,
-                               headers=dict(resp.headers),
-                               content=resp.content,
-                               final_url=str(resp.url),
-                               resolved_ips=seen)
-    raise ValueError("melebihi batas redirect")
+        else:
+            if breaker is not None:
+                breaker.failure()
+            if last_error is not None:
+                raise NetworkBlocked(f"koneksi gagal: {last_error}") from last_error
+            raise NetworkBlocked("tidak ada alamat IP yang dapat dihubungi")
+        continue  # redirect diproses pada hop berikutnya
+    raise NetworkBlocked("melebihi batas redirect")
+
+
+def fetch_isolated(url: str, max_bytes: int, timeout_s: float, max_redirects: int,
+                   max_total_seconds: float | None = None,
+                   max_decompress_ratio: float = 20.0) -> FetchResult:
+    """Jalankan fetch_guarded di proses terpisah (isolasi dari proses utama)."""
+    payload = json.dumps({
+        "url": url, "max_bytes": max_bytes, "timeout_s": timeout_s,
+        "max_redirects": max_redirects, "max_total_seconds": max_total_seconds,
+        "max_decompress_ratio": max_decompress_ratio,
+    })
+    limit = (max_total_seconds or timeout_s * (max_redirects + 1)) + 5
+    try:
+        proc = subprocess.run([sys.executable, "-m", "sibertrace.ssrf_cli"],
+                              input=payload, capture_output=True, text=True,
+                              timeout=limit, check=False)
+    except subprocess.TimeoutExpired as e:
+        raise NetworkBlocked("proses pemeriksaan jaringan melebihi batas waktu") from e
+    if proc.returncode != 0:
+        msg = (proc.stderr or "").strip().splitlines()
+        raise NetworkBlocked(msg[-1] if msg else "pemeriksaan jaringan gagal")
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        raise NetworkBlocked("keluaran proses jaringan tidak valid") from e
+    import base64
+    return FetchResult(status=int(data["status"]), headers=data.get("headers", {}),
+                       content=base64.b64decode(data.get("content_b64", "")),
+                       final_url=data.get("final_url", url),
+                       resolved_ips=data.get("resolved_ips", []))
