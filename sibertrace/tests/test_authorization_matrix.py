@@ -10,6 +10,11 @@ from fastapi.testclient import TestClient
 from sibertrace.api import router
 from sibertrace.deps import get_user
 from sibertrace.routers.ai_providers import router as ai_providers_router
+from sibertrace.routers.lacak import router as lacak_router
+from sibertrace.routers.mata import router as mata_router
+from sibertrace.routers.operasi import router as operasi_router
+from sibertrace.routers.pantau import router as pantau_router
+from sibertrace.routers.rintis import router as rintis_router
 from sibertrace.routers.tilik import router as tilik_router
 from sibertrace.security import COOKIE_NAME, require_perm
 
@@ -19,13 +24,19 @@ EXPECTED_ROLE_PERMS = {
     "admin": {"*"},
     "analyst": {"kendali:read", "jelajah:read", "jelajah:write", "pipeline:run",
                 "sidik:read", "bukti:read", "bukti:write", "lapor:read",
-                "rekam:read", "settings:read", "tilik:read"},
+                "rekam:read", "settings:read", "tilik:read",
+                "rintis:read", "rintis:write", "lacak:read", "lacak:write",
+                "mata:read", "mata:write", "pantau:read",
+                "operasi:read", "operasi:manage"},
     "reviewer": {"kendali:read", "jelajah:read", "sidik:read", "sidik:review",
                  "bukti:read", "bukti:write", "lapor:read", "rekam:read",
-                 "settings:read", "tilik:read"},
+                 "settings:read", "tilik:read",
+                 "lacak:read", "mata:read", "pantau:read", "operasi:read"},
     "operator": {"kendali:read", "jelajah:read", "sidik:read", "bukti:read",
                  "lapor:read", "lapor:manage", "rekam:read",
-                 "tilik:read", "tilik:manage", "tilik:official"},
+                 "tilik:read", "tilik:manage", "tilik:official",
+                 "rintis:read", "lacak:read", "mata:read",
+                 "pantau:read", "pantau:manage", "operasi:read"},
     "unknown": set(),
 }
 PUBLIC_ROUTES = {
@@ -67,7 +78,10 @@ def _inventory(routes):
     }
 
 
-ROUTES = _inventory([*router.routes, *ai_providers_router.routes, *tilik_router.routes])
+ROUTES = _inventory([*router.routes, *ai_providers_router.routes,
+                     *tilik_router.routes, *rintis_router.routes,
+                     *lacak_router.routes, *mata_router.routes,
+                     *pantau_router.routes, *operasi_router.routes])
 PROTECTED = [(method, path) for (method, path), (_, guards) in ROUTES.items() if guards]
 DENIED_ROLES = [
     (method, path, role)

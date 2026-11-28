@@ -272,6 +272,52 @@ def test_pipeline_uses_selected_db_model_without_restart(env, monkeypatch):
     assert row.provider == "uji-pilih" and row.model == "model-dipilih"
 
 
+def test_ai_route_fallback_on_provider_error(env, monkeypatch):
+    from sibertrace import ai, ai_providers, pipeline
+    from sibertrace.models import AIAnalysis, AIProvider
+    settings, db = env
+    cid = _seed_one(db, settings)
+    cand = db.get(Candidate, cid)
+    pipeline._upsert_scan(db, cand, "sisir", {
+        "teks": "slot gacor deposit withdraw", "status": 200})
+    db.add_all([
+        AIProvider(slug="fb-satu", nama="Fallback Satu", tipe="offline",
+                   koneksi="offline", enabled=True, available=True),
+        AIProvider(slug="fb-dua", nama="Fallback Dua", tipe="offline",
+                   koneksi="offline", enabled=True, available=True),
+    ])
+    db.commit()
+    ai_providers.save_route(db, {
+        "task": "klasifikasi", "provider_slug": "fb-satu",
+        "fallback_provider_slug": "fb-dua"})
+    db.get(SystemSetting, "ai.provider").value = "fb-satu"
+    db.commit()
+    settings.ai_min_deterministic_score = 0
+    settings.ai_max_deterministic_score = 100
+    calls = []
+
+    def fake_from_row(row, model_id, runtime_settings):
+        calls.append(row.slug)
+
+        def classify(*_args, **_kwargs):
+            if row.slug == "fb-satu":
+                return ai.AIResult(status="error", provider=row.slug,
+                                   alasan="provider mati", durasi_ms=1)
+            return ai.AIResult(status="sukses", provider=row.slug, model="m",
+                               kategori="judol", keyakinan=0.9, alasan="ok",
+                               evidence=[], token_in=1, token_out=1, durasi_ms=1)
+
+        return SimpleNamespace(available=lambda: True, classify=classify)
+
+    monkeypatch.setattr(ai, "provider_from_row", fake_from_row)
+    pipeline.run_nalar(db, cand, None, settings, {})
+    db.commit()
+    assert calls == ["fb-satu", "fb-dua"]
+    analysis = db.query(AIAnalysis).filter_by(candidate_id=cid).one()
+    assert analysis.provider == "fb-dua"
+    assert analysis.status == "sukses"
+
+
 def test_ai_reservation_does_not_double_charge_reported_usage(env):
     from sibertrace import pipeline
     from sibertrace.models import AIProvider, AIAnalysis

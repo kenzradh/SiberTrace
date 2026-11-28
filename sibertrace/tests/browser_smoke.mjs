@@ -48,11 +48,18 @@ assert(await evaluate(`new Promise(resolve => {
   const check = () => document.querySelector('nav') ? resolve(true) : setTimeout(check,50);
   check();
 })`));
-for (const route of ["/", "/jelajah", "/sidik", "/bukti", "/lapor", "/tilik", "/ai", "/rekam"]) {
+for (const route of ["/", "/operasi", "/rintis", "/lacak", "/pantau", "/jelajah",
+                     "/sidik", "/bukti", "/lapor", "/tilik", "/ai", "/rekam"]) {
   await evaluate(`location.hash=${JSON.stringify(route)}`);
-  await new Promise(resolve => setTimeout(resolve, 200));
+  await new Promise(resolve => setTimeout(resolve, 300));
   assert(await evaluate(`document.body.innerText.length > 100`), route);
   assert(await evaluate(`!document.body.innerText.includes('Gagal memuat:')`), route);
+}
+for (const [route, heading] of [["/operasi", "Operasi — satu pusat kendali"],
+  ["/rintis", "Rintis — penemuan domain"], ["/lacak", "Lacak — korelasi & Jaring"],
+  ["/pantau", "Pantau — watchlist & kasus"]]) {
+  await evaluate(`location.hash=${JSON.stringify(route)}`);
+  await waitFor(`document.body.innerText.includes(${JSON.stringify(heading)})`, heading);
 }
 async function waitFor(expression, label, timeout = 8000) {
   const started = Date.now();
@@ -244,5 +251,5 @@ await evaluate(`location.hash="/"`);
 await waitFor(`document.body.innerText.includes('Poin resmi')`, "ringkasan kompetisi");
 assert(await evaluate(`document.body.innerText.includes('BELUM DIKETAHUI (hanya dari panitia)')`), "poin resmi tidak diklaim");
 console.log("browser E2E import -> investigation -> review -> export: PASS");
-console.log("browser login, eight routes, AI provider mock flow, Tilik lock notice, literal DOM payload: PASS");
+console.log("browser login, twelve routes, AI provider mock flow, Tilik lock notice, literal DOM payload: PASS");
 socket.close();

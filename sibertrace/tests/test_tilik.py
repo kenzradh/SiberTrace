@@ -63,6 +63,9 @@ def _ready_send(db, rec, user):
     rec.status_investigasi = "siap_dikirim"
     rec.status_review = "disetujui"
     rec.status_pengiriman = "belum_dikirim"
+    cand = db.get(Candidate, rec.candidate_id)
+    if cand is not None:
+        cand.status = "disetujui_dilaporkan"
     db.commit()
 
 
@@ -143,13 +146,13 @@ def test_klaim_atomik_dan_pelepasan(env):
     _, db, users = env
     cand, rec = _add(db, "https://klaim.example/")
     _ready_send(db, rec, users[1])
-    tilik.claim_submission(db, rec, users[1].id)
+    tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
     assert rec.status_pengiriman == "sedang_dikirim_operator"
     with pytest.raises(tilik.TilikConflict):
-        tilik.claim_submission(db, rec, users[2].id)
+        tilik.claim_submission(db, rec, users[2].id, profile="simulasi")
     tilik.release_submission(db, rec, users[1].id)
     assert rec.claimed_by is None
-    tilik.claim_submission(db, rec, users[2].id)
+    tilik.claim_submission(db, rec, users[2].id, profile="simulasi")
     assert rec.claimed_by == users[2].id
 
 
@@ -168,7 +171,7 @@ def test_klaim_bersamaan_satu_pemenang(env):
             target = session.get(TilikRecord, rec.id)
             barrier.wait(timeout=10)
             try:
-                tilik.claim_submission(session, target, uid)
+                tilik.claim_submission(session, target, uid, profile="simulasi")
                 hasil.append("ok")
             except tilik.TilikConflict:
                 hasil.append("konflik")
@@ -189,20 +192,20 @@ def test_idempotensi_dan_kirim_ganda(env):
     cand, rec = _add(db, "https://kirim.example/")
     _valid_bukti(db, cand, users[0])
     _ready_send(db, rec, users[1])
-    tilik.claim_submission(db, rec, users[1].id)
-    pertama = tilik.record_submission(db, rec, users[1].id, "kunci-unik-001", "terkirim")
+    tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
+    pertama = tilik.record_submission(db, rec, users[1].id, "kunci-unik-001", "terkirim", profile="simulasi")
     assert pertama["idempotent"] is False
-    ulang = tilik.record_submission(db, rec, users[1].id, "kunci-unik-001", "terkirim")
+    ulang = tilik.record_submission(db, rec, users[1].id, "kunci-unik-001", "terkirim", profile="simulasi")
     assert ulang["idempotent"] is True
     assert rec.status_pengiriman == "dikirim_manual"
     with pytest.raises(tilik.TilikConflict):
-        tilik.claim_submission(db, rec, users[2].id)
+        tilik.claim_submission(db, rec, users[2].id, profile="simulasi")
     rec.claimed_by = users[1].id
     rec.claimed_until = utcnow().replace(year=utcnow().year + 1)
     rec.status_pengiriman = "sedang_dikirim_operator"
     db.commit()
     with pytest.raises(tilik.TilikConflict):
-        tilik.record_submission(db, rec, users[1].id, "kunci-unik-002", "terkirim")
+        tilik.record_submission(db, rec, users[1].id, "kunci-unik-002", "terkirim", profile="simulasi")
     assert db.scalar(select(TilikSubmissionEvent.id).where(
         TilikSubmissionEvent.idempotency_key == "kunci-unik-002")) is None
 
@@ -263,21 +266,24 @@ def test_integritas_bukti_dan_cadangan(env):
     _, db, users = env
     cand, rec = _add(db, "https://cadangan.example/")
     _ready_send(db, rec, users[1])
-    tilik.claim_submission(db, rec, users[1].id)
+    tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
     with pytest.raises(tilik.TilikIntegrityError):
-        tilik.record_submission(db, rec, users[1].id, "kunci-bukti-001", "terkirim")
+        tilik.record_submission(db, rec, users[1].id, "kunci-bukti-001", "terkirim", profile="simulasi")
     tilik.release_submission(db, rec, users[1].id)
+    cand.status = "disetujui_dilaporkan"
     rec.status_investigasi = "kandidat_cadangan"
     rec.status_review = "menunggu"
     db.commit()
     with pytest.raises(tilik.TilikError):
-        tilik.take_backup(db, users[1].id)
+        tilik.take_backup(db, users[1].id, profile="simulasi")
     rec.status_review = "disetujui"
     db.commit()
     with pytest.raises(tilik.TilikError):
-        tilik.take_backup(db, users[1].id)
+        tilik.take_backup(db, users[1].id, profile="simulasi")
     ev = _valid_bukti(db, cand, users[0])
-    hasil = tilik.take_backup(db, users[1].id)
+    cand.status = "disetujui_dilaporkan"
+    db.commit()
+    hasil = tilik.take_backup(db, users[1].id, profile="simulasi")
     assert hasil["candidate_id"] == cand.id
     assert hasil["status_investigasi"] == "siap_dikirim"
     db.refresh(rec)
@@ -286,32 +292,34 @@ def test_integritas_bukti_dan_cadangan(env):
     ev.konten_text = "bukti diubah"
     db.commit()
     with pytest.raises(tilik.TilikIntegrityError):
-        tilik.set_queue(db, rec, "siap_kirim", users[1].id)
+        tilik.set_queue(db, rec, "siap_kirim", users[1].id, profile="simulasi")
 
 
 def test_cadangan_melewati_duplikat_internal(env):
     _, db, users = env
     dup, rec = _add(db, "https://cadangan-dup.example/")
     _valid_bukti(db, dup, users[0])
+    dup.status = "disetujui_dilaporkan"
     rec.status_investigasi = "kandidat_cadangan"
     rec.status_review = "disetujui"
     rec.status_duplikasi_internal = "duplikat_internal"
     db.commit()
     with pytest.raises(tilik.TilikError):
-        tilik.take_backup(db, users[1].id)
+        tilik.take_backup(db, users[1].id, profile="simulasi")
     unik, rec2 = _add(db, "https://cadangan-unik.example/")
     _valid_bukti(db, unik, users[0])
+    unik.status = "disetujui_dilaporkan"
     rec2.status_investigasi = "kandidat_cadangan"
     rec2.status_review = "disetujui"
     db.commit()
-    hasil = tilik.take_backup(db, users[1].id)
+    hasil = tilik.take_backup(db, users[1].id, profile="simulasi")
     assert hasil["candidate_id"] == unik.id
 
 
 def test_serialisasi_dan_antrean(env):
     _, db, users = env
     cand, rec = _add(db, "https://antrean.example/")
-    hasil = tilik.set_queue(db, rec, "review_manusia", users[0].id)
+    hasil = tilik.set_queue(db, rec, "review_manusia", users[0].id, profile="simulasi")
     assert hasil["antrean"] == "review_manusia"
     daftar = tilik.list_records(db, antrean="review_manusia")
     assert any(row["candidate_id"] == cand.id for row in daftar["items"])
@@ -328,12 +336,12 @@ def test_integritas_gagal_mencabut_persetujuan(env):
     rec.status_investigasi = "disetujui"
     rec.status_review = "disetujui"
     db.commit()
-    tilik.set_queue(db, rec, "siap_kirim", users[1].id)
+    tilik.set_queue(db, rec, "siap_kirim", users[1].id, profile="simulasi")
     db.commit()
     ev.konten_text = "bukti berubah setelah persetujuan"
     db.commit()
     with pytest.raises(tilik.TilikIntegrityError):
-        tilik.set_queue(db, rec, "siap_kirim", users[1].id)
+        tilik.set_queue(db, rec, "siap_kirim", users[1].id, profile="simulasi")
     db.refresh(cand)
     from sibertrace.models import Review
     assert cand.status == "menunggu_validasi_manusia"
@@ -426,3 +434,291 @@ def test_api_resmi_memaksa_url_dan_sumber(env, monkeypatch):
         TilikOfficialCheck.tilik_id == rec.id))
     assert check is not None and check.sumber == "panitia-api"
     assert check.sumber_jenis == "api"
+
+
+def test_pencabutan_persetujuan_setelah_klaim_memblokir_kirim(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://cabut-setelah-klaim.example/")
+    _valid_bukti(db, cand, users[0])
+    _ready_send(db, rec, users[1])
+    tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
+    cand.status = "ditolak"
+    db.commit()
+    with pytest.raises(tilik.TilikConflict):
+        tilik.record_submission(db, rec, users[1].id, "kunci-cabut-001",
+                                "terkirim", profile="simulasi")
+    db.rollback()
+    db.refresh(rec)
+    assert rec.status_pengiriman == "sedang_dikirim_operator"
+    assert db.scalar(select(TilikSubmissionEvent.id).where(
+        TilikSubmissionEvent.idempotency_key == "kunci-cabut-001")) is None
+
+
+def test_cadangan_ditolak_setelah_masuk_antrean_tidak_diambil(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://cabut-cadangan.example/")
+    _valid_bukti(db, cand, users[0])
+    cand.status = "disetujui_dilaporkan"
+    rec.status_investigasi = "kandidat_cadangan"
+    rec.status_review = "disetujui"
+    db.commit()
+    cand.status = "ditolak"
+    db.commit()
+    with pytest.raises(tilik.TilikError):
+        tilik.take_backup(db, users[1].id, profile="simulasi")
+    db.refresh(rec)
+    assert rec.status_investigasi == "kandidat_cadangan"
+    assert rec.claimed_by is None
+
+
+def test_cadangan_menolak_persetujuan_yang_dicabut_saat_update(env, monkeypatch):
+    _, db, users = env
+    cand, rec = _add(db, "https://cabut-balapan.example/")
+    _valid_bukti(db, cand, users[0])
+    cand.status = "disetujui_dilaporkan"
+    rec.status_investigasi = "kandidat_cadangan"
+    rec.status_review = "disetujui"
+    db.commit()
+
+    def fake_verify(*args, **kwargs):
+        target = db.get(Candidate, cand.id)
+        target.status = "ditolak"
+        return {"layak": True, "alasan": [], "checks": [], "jumlah_bukti": 1}
+
+    monkeypatch.setattr(tilik.integritas, "verify_candidate", fake_verify)
+    with pytest.raises(tilik.TilikError):
+        tilik.take_backup(db, users[1].id, profile="simulasi")
+    db.refresh(rec)
+    assert rec.status_investigasi == "kandidat_cadangan"
+    assert rec.claimed_by is None
+
+
+def test_kirim_final_menolak_duplikat_yang_muncul_bersamaan(env, monkeypatch):
+    settings, db, users = env
+    cand, rec = _add(db, "https://toctou.example/")
+    _valid_bukti(db, cand, users[0])
+    _ready_send(db, rec, users[1])
+    tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
+    other_engine = make_engine(str(settings.db_path))
+    other = new_session_factory(other_engine)()
+    real = tilik.integritas.verify_candidate
+
+    def flip_then_verify(*args, **kwargs):
+        other.execute(text(
+            "UPDATE tilik_records SET status_duplikasi_internal='duplikat_internal' "
+            "WHERE id=:id"), {"id": rec.id})
+        other.commit()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(tilik.integritas, "verify_candidate", flip_then_verify)
+    try:
+        with pytest.raises(tilik.TilikConflict):
+            tilik.record_submission(db, rec, users[1].id, "kunci-toctou-001",
+                                    "terkirim", profile="simulasi")
+    finally:
+        other.close()
+        other_engine.dispose()
+    db.rollback()
+    db.refresh(rec)
+    assert rec.status_pengiriman == "sedang_dikirim_operator"
+    assert rec.claimed_by == users[1].id
+    assert db.scalar(select(TilikSubmissionEvent.id).where(
+        TilikSubmissionEvent.idempotency_key == "kunci-toctou-001")) is None
+
+
+def test_impor_ref_ganda_satu_batch(env):
+    settings, db, users = env
+    satu, _ = _add(db, "https://batch-a.example/")
+    dua, _ = _add(db, "https://batch-b.example/")
+    baris = [
+        {"url": satu.url_normatif, "status_resmi": "valid",
+         "status_duplikasi": "tidak_duplikat", "sumber": "panitia",
+         "external_ref": "batch-1"},
+        {"url": dua.url_normatif, "status_resmi": "valid",
+         "status_duplikasi": "tidak_duplikat", "sumber": "panitia",
+         "external_ref": "batch-1"},
+    ]
+    rows = tilik_official.parse_import({
+        "format": "json", "content": json.dumps({"results": baris})})
+    with pytest.raises(tilik_official.OfficialError):
+        tilik_official.import_rows(db, settings, rows, users[1].id)
+    db.rollback()
+    assert db.scalar(select(TilikOfficialCheck.id)) is None
+
+    rows = tilik_official.parse_import({
+        "format": "json", "content": json.dumps({"results": [baris[0], baris[0]]})})
+    hasil = tilik_official.import_rows(db, settings, rows, users[1].id)
+    db.commit()
+    assert hasil["diimpor"] == 1
+    assert hasil["idempoten"] == ["batch-1"]
+    assert db.scalar(select(TilikOfficialCheck.id)) is not None
+
+
+def test_impor_tanpa_status_duplikasi_tidak_menghapus_duplikat_global(env):
+    settings, db, users = env
+    cand, rec = _add(db, "https://tanpa-dup.example/")
+    rec.status_duplikasi_global = "duplikat"
+    db.commit()
+    rows = tilik_official.parse_import({
+        "format": "manual", "url": cand.url_normatif,
+        "status_resmi": "valid", "sumber": "panitia",
+        "external_ref": "tanpa-dup-1"})
+    hasil = tilik_official.import_rows(db, settings, rows, users[1].id)
+    db.commit()
+    db.refresh(rec)
+    assert hasil["diimpor"] == 1
+    assert rec.status_verifikasi_resmi == "valid"
+    assert rec.status_duplikasi_global == "duplikat"
+
+
+def test_valid_resmi_tidak_membatalkan_duplikat_internal(env):
+    settings, db, users = env
+    cand, rec = _add(db, "https://valid-tapi-dup.example/")
+    rec.status_duplikasi_internal = "duplikat_internal"
+    db.commit()
+    rows = tilik_official.parse_import({
+        "format": "manual", "url": cand.url_normatif,
+        "status_resmi": "valid", "status_duplikasi": "tidak_duplikat",
+        "sumber": "panitia", "external_ref": "valid-dup-1"})
+    tilik_official.import_rows(db, settings, rows, users[1].id)
+    db.commit()
+    db.refresh(rec)
+    assert rec.status_verifikasi_resmi == "valid"
+    assert tilik.queue_for(rec) == "duplikat"
+    with pytest.raises(tilik.TilikConflict):
+        tilik.set_queue(db, rec, "siap_kirim", users[1].id, profile="simulasi")
+
+
+def test_ringkasan_siap_tidak_menghitung_yang_sudah_terkirim(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://ringkas-siap.example/")
+    _valid_bukti(db, cand, users[0])
+    _ready_send(db, rec, users[1])
+    assert tilik.pantau_ringkasan(db)["siap_dikirim"] == 1
+    tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
+    tilik.record_submission(db, rec, users[1].id, "kunci-ringkas-001",
+                            "terkirim", profile="simulasi")
+    ringkas = tilik.pantau_ringkasan(db)
+    assert ringkas["siap_dikirim"] == 0
+    assert ringkas["terkirim"] == 1
+
+
+def test_profil_none_tidak_dianggap_simulasi(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://profil-none.example/")
+    _valid_bukti(db, cand, users[0])
+    _ready_send(db, rec, users[1])
+    with pytest.raises(tilik.TilikNotAvailable):
+        tilik.claim_submission(db, rec, users[1].id)
+    rec.status_investigasi = "kandidat_cadangan"
+    rec.status_review = "disetujui"
+    db.commit()
+    cand.status = "disetujui_dilaporkan"
+    db.commit()
+    with pytest.raises(tilik.TilikError):
+        tilik.take_backup(db, users[1].id)
+
+
+def test_impor_ref_bentrok_bersamaan_dianggap_idempoten(env, monkeypatch):
+    settings, db, users = env
+    cand, rec = _add(db, "https://ref-balapan.example/")
+    other_engine = make_engine(str(settings.db_path))
+    other = new_session_factory(other_engine)()
+    real = tilik_official.tilik.ensure_record
+
+    def insert_then_ensure(*args, **kwargs):
+        other.add(TilikOfficialCheck(
+            tilik_id=rec.id, candidate_id=cand.id, url=cand.url_normatif,
+            status_verifikasi_resmi="valid", status_duplikasi_global="tidak_duplikat",
+            sumber="panitia", sumber_jenis="manual", external_ref="race-1",
+            diperiksa_at=utcnow()))
+        other.commit()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(tilik_official.tilik, "ensure_record", insert_then_ensure)
+    rows = tilik_official.parse_import({
+        "format": "manual", "url": cand.url_normatif, "status_resmi": "valid",
+        "status_duplikasi": "tidak_duplikat", "sumber": "panitia",
+        "external_ref": "race-1"})
+    try:
+        hasil = tilik_official.import_rows(db, settings, rows, users[1].id)
+        db.commit()
+    finally:
+        other.close()
+        other_engine.dispose()
+    assert hasil["diimpor"] == 0
+    assert hasil["idempoten"] == ["race-1"]
+    assert db.scalar(select(TilikOfficialCheck.id).where(
+        TilikOfficialCheck.external_ref == "race-1")) is not None
+
+
+def test_kandidat_sudah_dilaporkan_tidak_bisa_dikirim_ulang(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://sudah-dilaporkan.example/")
+    _valid_bukti(db, cand, users[0])
+    cand.status = "sudah_dilaporkan"
+    rec.status_investigasi = "siap_dikirim"
+    rec.status_review = "disetujui"
+    rec.status_pengiriman = "belum_dikirim"
+    db.commit()
+    assert tilik.pantau_ringkasan(db)["siap_dikirim"] == 0
+    assert tilik.list_records(db, antrean="siap_kirim")["total"] == 0
+    assert tilik.serialize_record(db, rec)["antrean"] == "menunggu_verifikasi"
+    with pytest.raises(tilik.TilikConflict):
+        tilik.set_queue(db, rec, "siap_kirim", users[1].id, profile="simulasi")
+    with pytest.raises(tilik.TilikConflict):
+        tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
+    rec.status_investigasi = "kandidat_cadangan"
+    db.commit()
+    with pytest.raises(tilik.TilikError):
+        tilik.take_backup(db, users[1].id, profile="simulasi")
+    assert db.scalar(select(TilikSubmissionEvent.id)) is None
+
+
+def test_kirim_dibatalkan_bila_kandidat_berubah_setelah_record_update(env):
+    settings, db, users = env
+    cand, rec = _add(db, "https://kandidat-berubah.example/")
+    _valid_bukti(db, cand, users[0])
+    _ready_send(db, rec, users[1])
+    tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
+    other_engine = make_engine(str(settings.db_path))
+    other = new_session_factory(other_engine)()
+    try:
+        other.execute(text(
+            "CREATE TRIGGER tilik_flip_candidate "
+            "AFTER UPDATE OF status_pengiriman ON tilik_records "
+            "WHEN NEW.id = %d AND NEW.status_pengiriman = 'dikirim_manual' "
+            "BEGIN UPDATE candidates SET status='ditolak' WHERE id=%d; END"
+            % (rec.id, cand.id)))
+        other.commit()
+        with pytest.raises(tilik.TilikConflict):
+            tilik.record_submission(db, rec, users[1].id, "kunci-berubah-001",
+                                    "terkirim", profile="simulasi")
+    finally:
+        db.rollback()
+        other.execute(text("DROP TRIGGER IF EXISTS tilik_flip_candidate"))
+        other.commit()
+        other.close()
+        other_engine.dispose()
+    db.refresh(rec)
+    assert rec.status_pengiriman == "sedang_dikirim_operator"
+    assert rec.claimed_by == users[1].id
+    assert db.scalar(select(TilikSubmissionEvent.id).where(
+        TilikSubmissionEvent.idempotency_key == "kunci-berubah-001")) is None
+    db.refresh(cand)
+    assert cand.status == "disetujui_dilaporkan"
+
+
+def test_status_resmi_ditolak_tidak_masuk_siap_kirim(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://resmi-ditolak.example/")
+    _valid_bukti(db, cand, users[0])
+    cand.status = "disetujui_dilaporkan"
+    rec.status_review = "disetujui"
+    rec.status_verifikasi_resmi = "ditolak"
+    db.commit()
+    with pytest.raises(tilik.TilikConflict):
+        tilik.set_queue(db, rec, "siap_kirim", users[1].id, profile="simulasi")
+    rec.status_investigasi = "siap_dikirim"
+    db.commit()
+    assert tilik.pantau_ringkasan(db)["siap_dikirim"] == 0

@@ -10,15 +10,19 @@ website ilegal **unik, valid, ber-bukti kuat** dalam 24 jam kompetisi.
 
 - 13 modul berbahasa Indonesia: Kendali, Jelajah, Saring, Sisir, Jejak, Nalar,
   Mata, Jaring, Sidik, Bukti, Lapor, Tameng, Rekam.
-- Tilik: lapisan lintas modul untuk deduplikasi, prioritas, antrean, klaim, dan
-  verifikasi resmi kompetisi. Bukan modul utama ke-14; lihat [docs/TILIK.md](docs/TILIK.md).
+- Lapisan operasional terpisah: Rintis (penemuan domain), Lacak/Jaring
+  (korelasi), Pantau (watchlist), Operasi (satu siklus), Tilik (dedup,
+  prioritas, antrean, pengiriman manual). Bukan modul utama ke-14 dan bukan
+  bank kandidat kedua; lihat [STATUS-FITUR](docs/STATUS-FITUR.md).
 - Bahasa UI: Indonesia. ID: `sibertrace`.
 
 ## Stack
 
 - Backend: FastAPI + SQLAlchemy 2 + SQLite (Alembic), Pydantic v2.
 - Frontend: static SPA (vanilla JS), served oleh FastAPI.
-- AI: adapter OpenAI-compatible/DeepSeek dengan pusat penyedia di UI; deterministik dahulu, AI opsional. Kunci API terenkripsi terpisah dari DB.
+- AI: adapter OpenAI-compatible (termasuk 9Router) dan DeepSeek dengan pusat
+  penyedia, routing per tugas, fallback, health, Playground, dan estimasi biaya;
+  deterministik dahulu, AI opsional. Kunci API terenkripsi terpisah dari DB.
 - Mode default: `simulasi` (zero jaringan; fixture lokal).
 
 ## Instalasi
@@ -39,6 +43,7 @@ python -m pytest -q          # unit + API + pipeline; angka aktual di HASIL-PENG
 python -m sibertrace.bench   # benchmark dataset sintetis
 python -m sibertrace.bench --keep  # simpan hasil ke sibertrace_data/bench/
 python -m sibertrace.bench_scale   # impor/API 100-100k kandidat
+python -m sibertrace.bench_korelasi  # dedupe + korelasi 100-100k terpisah
 python sibertrace/tests/run_browser_smoke.py  # smoke Chromium headless
 python -m sibertrace.tilik_sim --n 120 --seed 7  # simulator Tilik offline
 ```
@@ -70,8 +75,8 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
 | Sisir | fixture/fetch guard + ekstrak HTML | test_pipeline |
 | Jejak | fakta domain fixture (registrasi/TLS) | test_pipeline |
 | Nalar | klasifikasi hibrida (aturan+teks+konteks+bukti+AI) | test_benchmark |
-| Mata | (deferred) OCR Tesseract — ditandai di roadmap | — |
-| Jaring | (deferred) relasi domain (cytoscape) | — |
+| Mata | analisis struktur HTML, gambar/alt, palet, SimHash visual; OCR terkunci | test_mata_operasi |
+| Jaring | graph relasi Lacak, SVG aman di UI | test_rintis_lacak_pantau |
 | Sidik | state machine + klaim antrean + review | test_sidik |
 | Bukti | snapshot SHA-256 + verifikasi | test_pipeline |
 | Lapor | draf + ekspor TXT/CSV/JSON + status eksplisit | test_api |
@@ -91,10 +96,15 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
 
 ## Status verifikasi
 
-Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata (lihat audit): suite aktual **681 passed in 37.02s**, browser E2E impor→review→ekspor PASS dalam namespace offline. CI GitHub Actions terverifikasi hijau `47b81f2` (test 3.11/3.13, browser, wheel); release workflow baru berjalan saat tag.
+Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata. Snapshot
+2026-11-29: suite gabungan **904 passed in 52.79s** (Python 3.14 lokal), browser
+E2E impor→review→ekspor PASS di namespace offline, smoke 12 rute, wheel build,
+dan migrasi fresh ke `0006_tilik_official_ref_unique` (37 tabel) lulus. CI
+GitHub Actions terverifikasi hijau `47b81f2` (test 3.11/3.13, browser, wheel);
+release workflow baru berjalan saat tag.
 Tilik hanya memberi indikasi internal; status duplikat/verifikasi resmi tetap
 `BELUM DIKETAHUI` sampai hasil panitia diimpor melalui jalur sah. Tidak ada
-submit otomatis atau akses akun peserta lain.
-Belum diverifikasi: Netra Runtime (epsql/skema), Ollama (riwayat lokal),
-provider AI nyata seperti DeepSeek/9Router (hanya mock/offline yang teruji),
-OCR Tesseract. Lihat `docs/ARSITEKTUR-AI.md`.
+submit otomatis atau akses akun peserta lain. Sumber publik Rintis, crawling
+nyata, OCR, Netra, Ollama, dan provider AI nyata (9Router/DeepSeek) tetap
+terkunci/belum diuji. Lihat [STATUS-FITUR](docs/STATUS-FITUR.md),
+[AI-9ROUTER](docs/AI-9ROUTER.md), dan [PERFORMA](docs/PERFORMA.md).

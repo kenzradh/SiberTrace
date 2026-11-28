@@ -162,10 +162,10 @@ def run(n: int = 120, seed: int = 7, workdir: str | None = None) -> dict:
         kirim_ganda_ditolak = 0
         for rec in siap[:max(1, len(siap) // 3)]:
             try:
-                tilik.claim_submission(db, rec, operator.id)
+                tilik.claim_submission(db, rec, operator.id, profile=settings.profile)
                 tilik.record_submission(db, rec, operator.id,
                                         f"sim-{seed}-{rec.id:06d}", "terkirim",
-                                        catatan="simulasi")
+                                        catatan="simulasi", profile=settings.profile)
                 terkirim += 1
             except tilik.TilikError:
                 db.rollback()
@@ -192,7 +192,7 @@ def run(n: int = 120, seed: int = 7, workdir: str | None = None) -> dict:
         for rec in db.scalars(select(TilikRecord).where(
                 TilikRecord.status_pengiriman == "dikirim_manual")).all()[:5]:
             try:
-                tilik.claim_submission(db, rec, operator.id)
+                tilik.claim_submission(db, rec, operator.id, profile=settings.profile)
             except tilik.TilikConflict:
                 kirim_ganda_ditolak += 1
 

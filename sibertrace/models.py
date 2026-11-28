@@ -87,13 +87,19 @@ ROLE_PERMS = {
     "admin": {"*"},
     "analyst": {"kendali:read", "jelajah:read", "jelajah:write", "pipeline:run",
                 "sidik:read", "bukti:read", "bukti:write", "lapor:read",
-                "rekam:read", "settings:read", "tilik:read"},
+                "rekam:read", "settings:read", "tilik:read",
+                "rintis:read", "rintis:write", "lacak:read", "lacak:write",
+                "mata:read", "mata:write", "pantau:read",
+                "operasi:read", "operasi:manage"},
     "reviewer": {"kendali:read", "jelajah:read", "sidik:read", "sidik:review",
                  "bukti:read", "bukti:write", "lapor:read", "rekam:read",
-                 "settings:read", "tilik:read"},
+                 "settings:read", "tilik:read",
+                 "lacak:read", "mata:read", "pantau:read", "operasi:read"},
     "operator": {"kendali:read", "jelajah:read", "sidik:read", "bukti:read",
                  "lapor:read", "lapor:manage", "rekam:read",
-                 "tilik:read", "tilik:manage", "tilik:official"},
+                 "tilik:read", "tilik:manage", "tilik:official",
+                 "rintis:read", "lacak:read", "mata:read",
+                 "pantau:read", "pantau:manage", "operasi:read"},
 }
 
 # Status laporan yang dianggap aktif (satu kandidat hanya boleh ada di satu
@@ -475,6 +481,12 @@ class TilikOfficialCheck(Base):
     diimpor_oleh: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
+    __table_args__ = (
+        Index("uq_tilik_official_ref", "sumber", "external_ref", unique=True,
+              sqlite_where=text("external_ref != ''"),
+              postgresql_where=text("external_ref != ''")),
+    )
+
 
 class TilikSubmissionEvent(Base):
     """Jejak klaim/pengiriman manual; idempotency key mencegah kirim ganda."""
@@ -544,6 +556,197 @@ class AIModel(Base):
     __table_args__ = (
         UniqueConstraint("provider_id", "model_id", name="uq_ai_model_provider_model"),
     )
+
+
+class RintisRun(Base):
+    """Satu eksekusi penemuan domain. Checkpoint disimpan agar dapat dilanjutkan."""
+    __tablename__ = "rintis_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    adapter: Mapped[str] = mapped_column(String(32), index=True)
+    mode: Mapped[str] = mapped_column(String(16), default="simulasi")
+    status: Mapped[str] = mapped_column(String(16), default="berjalan", index=True)
+    params: Mapped[str] = mapped_column(Text, default="{}")
+    cursor: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    diterima: Mapped[int] = mapped_column(Integer, default=0)
+    ditolak: Mapped[int] = mapped_column(Integer, default=0)
+    duplikat: Mapped[int] = mapped_column(Integer, default=0)
+    candidate_ids: Mapped[str] = mapped_column(Text, default="[]")
+    checkpoint: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class RintisDomain(Base):
+    """Domain publik yang ditemukan, termasuk provenance dan tanggal registrasi."""
+    __tablename__ = "rintis_domains"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    registrable: Mapped[str] = mapped_column(String(255), default="", index=True)
+    tld: Mapped[str] = mapped_column(String(32), default="")
+    registration_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    status: Mapped[str] = mapped_column(String(24), default="baru", index=True)
+    candidate_id: Mapped[int | None] = mapped_column(ForeignKey("candidates.id"),
+                                                     nullable=True, index=True)
+    provenance_source: Mapped[str] = mapped_column(String(128), default="")
+    provenance_ref: Mapped[str] = mapped_column(String(512), default="")
+    provenance_license: Mapped[str] = mapped_column(String(256), default="")
+    last_run_id: Mapped[int | None] = mapped_column(ForeignKey("rintis_runs.id"),
+                                                    nullable=True)
+    catatan: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class RintisCheck(Base):
+    """Riwayat pemeriksaan tiap domain pada tiap eksekusi Rintis."""
+    __tablename__ = "rintis_checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("rintis_runs.id"), index=True)
+    domain_id: Mapped[int | None] = mapped_column(ForeignKey("rintis_domains.id"),
+                                                  nullable=True, index=True)
+    host: Mapped[str] = mapped_column(String(255), index=True)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    reason: Mapped[str] = mapped_column(String(512), default="")
+    registration_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    provenance_source: Mapped[str] = mapped_column(String(128), default="")
+    provenance_ref: Mapped[str] = mapped_column(String(512), default="")
+    raw: Mapped[str] = mapped_column(Text, default="{}")
+    observed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class LacakRelation(Base):
+    """Korelasi kandidat baru dengan domain yang diblokir sumber resmi."""
+    __tablename__ = "lacak_relations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    blocked_candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"),
+                                                      index=True)
+    verdict: Mapped[str] = mapped_column(String(24), default="tidak_terkait", index=True)
+    relationship_score: Mapped[float] = mapped_column(Float, default=0.0)
+    risk_score: Mapped[float] = mapped_column(Float, default=0.0)
+    evidence_score: Mapped[float] = mapped_column(Float, default=0.0)
+    signal_groups: Mapped[int] = mapped_column(Integer, default=0)
+    signals: Mapped[str] = mapped_column(Text, default="[]")
+    explanation: Mapped[str] = mapped_column(Text, default="[]")
+    review_status: Mapped[str] = mapped_column(String(24), default="belum_direview")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    __table_args__ = (
+        UniqueConstraint("candidate_id", "blocked_candidate_id", name="uq_lacak_pair"),
+    )
+
+
+class LacakEvidence(Base):
+    """Bukti yang mendukung satu relasi Lacak (bukan sekadar skor)."""
+    __tablename__ = "lacak_evidence"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    relation_id: Mapped[int] = mapped_column(ForeignKey("lacak_relations.id"), index=True)
+    jenis: Mapped[str] = mapped_column(String(32))
+    rujukan: Mapped[str] = mapped_column(String(512), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    hash_sha256: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PantauCase(Base):
+    __tablename__ = "pantau_cases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    judul: Mapped[str] = mapped_column(String(256))
+    deskripsi: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="terbuka", index=True)
+    prioritas: Mapped[int] = mapped_column(Integer, default=2)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PantauWatch(Base):
+    __tablename__ = "pantau_watches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int | None] = mapped_column(ForeignKey("pantau_cases.id"),
+                                                nullable=True, index=True)
+    candidate_id: Mapped[int | None] = mapped_column(ForeignKey("candidates.id"),
+                                                     nullable=True, index=True)
+    host: Mapped[str] = mapped_column(String(255), default="", index=True)
+    target_type: Mapped[str] = mapped_column(String(16), default="kandidat")
+    alasan: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="aktif", index=True)
+    interval_hours: Mapped[int] = mapped_column(Integer, default=24)
+    next_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True,
+                                                           index=True)
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    official_block_status: Mapped[str] = mapped_column(String(24),
+                                                       default="belum_diketahui")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    __table_args__ = (
+        UniqueConstraint("candidate_id", "case_id", name="uq_pantau_watch_target"),
+    )
+
+
+class PantauCheck(Base):
+    __tablename__ = "pantau_checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    watch_id: Mapped[int] = mapped_column(ForeignKey("pantau_watches.id"), index=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    mode: Mapped[str] = mapped_column(String(16), default="simulasi")
+    status: Mapped[str] = mapped_column(String(24), default="selesai", index=True)
+    official_block_status: Mapped[str] = mapped_column(String(24),
+                                                       default="belum_diketahui")
+    result: Mapped[str] = mapped_column(Text, default="{}")
+    next_check_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class PantauNotification(Base):
+    __tablename__ = "pantau_notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int | None] = mapped_column(ForeignKey("pantau_cases.id"),
+                                                nullable=True, index=True)
+    watch_id: Mapped[int | None] = mapped_column(ForeignKey("pantau_watches.id"),
+                                                 nullable=True, index=True)
+    level: Mapped[str] = mapped_column(String(16), default="info")
+    judul: Mapped[str] = mapped_column(String(256), default="")
+    pesan: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="baru", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class OperationRun(Base):
+    """Satu pusat operasi: Rintis→Lacak→Pantau + pipeline kandidat terpusat."""
+    __tablename__ = "operation_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nama: Mapped[str] = mapped_column(String(128))
+    profile: Mapped[str] = mapped_column(String(16), default="simulasi")
+    mode: Mapped[str] = mapped_column(String(16), default="simulasi")
+    status: Mapped[str] = mapped_column(String(16), default="draf", index=True)
+    current_stage: Mapped[str] = mapped_column(String(24), default="")
+    config: Mapped[str] = mapped_column(Text, default="{}")
+    limits: Mapped[str] = mapped_column(Text, default="{}")
+    checkpoint: Mapped[str] = mapped_column(Text, default="{}")
+    stats: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class OperationEvent(Base):
+    __tablename__ = "operation_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    operation_id: Mapped[int] = mapped_column(ForeignKey("operation_runs.id"), index=True)
+    stage: Mapped[str] = mapped_column(String(24), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="info")
+    detail: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
 class SystemSetting(Base):

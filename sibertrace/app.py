@@ -18,6 +18,11 @@ from .config import Settings
 from .db import make_engine, new_session_factory
 from .rekam import enable_append_only
 from .routers.ai_providers import router as ai_providers_router
+from .routers.lacak import router as lacak_router
+from .routers.mata import router as mata_router
+from .routers.operasi import router as operasi_router
+from .routers.pantau import router as pantau_router
+from .routers.rintis import router as rintis_router
 from .routers.tilik import router as tilik_router
 from .security import COOKIE_NAME, UNSAFE_METHODS, RateLimiter, same_origin, security_headers
 
@@ -114,6 +119,11 @@ def create_app(settings: Settings | None = None, run_seed: bool = True) -> FastA
     app.include_router(router)
     app.include_router(ai_providers_router)
     app.include_router(tilik_router)
+    app.include_router(rintis_router)
+    app.include_router(lacak_router)
+    app.include_router(mata_router)
+    app.include_router(pantau_router)
+    app.include_router(operasi_router)
 
     @app.get("/healthz")
     def healthz():

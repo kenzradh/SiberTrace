@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "catatan": "Data domain SINTETIS untuk menguji Rintis tanpa jaringan. Bukan registri nyata.",
+  "domains": [
+    {
+      "host": "gamblax.co.id",
+      "registration_date": "2026-03-14",
+      "source_ref": "fixture:duplikat:situs",
+      "license": "sintetis",
+      "catatan": "sengaja duplikat dengan bank kandidat"
+    },
+    {
+      "host": "rintis-domain-baru-simulasi.id",
+      "registration_date": "2026-11-10",
+      "source_ref": "fixture:domain:007",
+      "license": "sintetis",
+      "catatan": "domain baru yang belum ada di bank kandidat"
+    },
+    {
+      "host": "rintis-slot-baru-simulasi.co.id",
+      "registration_date": "2026-11-01",
+      "source_ref": "fixture:domain:001",
+      "license": "sintetis"
+    },
+    {
+      "host": "https://RINTIS-KASINO-BARU-SIMULASI.id/promo",
+      "registration_date": "2026-10-20",
+      "source_ref": "fixture:domain:002",
+      "license": "sintetis"
+    },
+    {
+      "host": "rintis-tanpa-registrasi-simulasi.id",
+      "source_ref": "fixture:domain:003",
+      "license": "sintetis",
+      "catatan": "data registrasi tidak lengkap"
+    },
+    {
+      "host": "domain pemerintah.go.id",
+      "source_ref": "fixture:domain:004",
+      "license": "sintetis",
+      "catatan": "harus ditolak filter"
+    },
+    {
+      "host": "bukan domain valid",
+      "source_ref": "fixture:domain:005",
+      "license": "sintetis"
+    },
+    {
+      "host": "rintis-kasino-baru-simulasi.id",
+      "registration_date": "2026-10-20",
+      "source_ref": "fixture:domain:006",
+      "license": "sintetis",
+      "catatan": "duplikat setelah normalisasi"
+    }
+  ]
+}

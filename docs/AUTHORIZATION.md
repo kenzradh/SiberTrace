@@ -1,6 +1,6 @@
 # Otorisasi — SiberTrace v0.2
 
-Tanggal **2026-11-28**. Matriks menyalin literal [ROLE_PERMS](../sibertrace/models.py), bukan interpretasi nama role. Cocokkan ulang perubahan paralel pada validasi final.
+Tanggal **2026-11-29**. Matriks menyalin literal [ROLE_PERMS](../sibertrace/models.py), bukan interpretasi nama role. Cocokkan ulang perubahan paralel pada validasi final.
 
 ## Permission literal
 
@@ -78,6 +78,6 @@ Pencabutan izin mengembalikan mode efektif ke simulasi. Timestamp tanpa zona dia
 
 ## Bukti dan batas
 
-[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite aktual **681 passed in 37.02s** pada 2026-11-29. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): 63 endpoint terlindungi (termasuk Tilik), penolakan anonim/sesi expired/role tanpa izin. Browser E2E impor→investigasi→review→ekspor PASS di namespace jaringan offline; proxy deployment belum diuji. Target nyata/AI eksternal sengaja tidak diuji.
+[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite gabungan **904 passed in 52.79s** pada 2026-11-29. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): seluruh route API terlindungi (termasuk Rintis/Lacak/Pantau/Mata/Operasi/Tilik) diuji terhadap anonim, sesi kedaluwarsa, dan role tanpa izin. Browser E2E impor→investigasi→review→ekspor PASS di namespace jaringan offline; proxy deployment belum diuji. Target nyata/AI eksternal sengaja tidak diuji.
 
 Sesi, backup dan permission DB sensitif. Ikuti [BACKUP-RESTORE](BACKUP-RESTORE.md); jangan masukkan kredensial/DB/token/bukti privat ke arsip publik.

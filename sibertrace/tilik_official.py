@@ -12,6 +12,7 @@ import json
 from urllib.parse import quote
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import mode_lock, tilik
@@ -78,8 +79,6 @@ def _row(raw: dict, sumber: str, jenis: str) -> dict:
         raise OfficialError(f"status_duplikasi tidak dikenal: {dup}")
     if resmi == "duplikat":
         dup = "duplikat"
-    elif resmi == "valid" and dup == "belum_diketahui":
-        dup = "tidak_duplikat"
     if resmi == "valid" and dup == "duplikat":
         raise OfficialError("status valid tidak boleh sekaligus duplikat")
     return {
@@ -157,6 +156,7 @@ def import_rows(db: Session, settings, rows: list[dict], user_id: int | None) ->
     prepared = []
     unmatched = []
     duplicates = []
+    seen: dict[tuple[str, str], tuple[int, str, str]] = {}
     for row in rows:
         cand = _candidate(db, row["url"])
         if cand is None:
@@ -165,6 +165,16 @@ def import_rows(db: Session, settings, rows: list[dict], user_id: int | None) ->
         if cand.simulasi and settings.profile != "simulasi":
             raise OfficialError("hasil resmi untuk data simulasi ditolak pada profil non-simulasi")
         if row["external_ref"]:
+            ref_key = (row["sumber"], row["external_ref"])
+            current = (cand.id, row["status_resmi"], row["status_duplikasi"])
+            prior = seen.get(ref_key)
+            if prior is not None:
+                if prior != current:
+                    raise OfficialError(
+                        "external_ref ganda dalam satu impor untuk hasil berbeda")
+                duplicates.append(row["external_ref"])
+                continue
+            seen[ref_key] = current
             existing = db.scalar(select(TilikOfficialCheck).where(
                 TilikOfficialCheck.external_ref == row["external_ref"],
                 TilikOfficialCheck.sumber == row["sumber"]))
@@ -193,7 +203,24 @@ def import_rows(db: Session, settings, rows: list[dict], user_id: int | None) ->
             data_mentah=json.dumps(row["data_mentah"], ensure_ascii=False)[:4000],
             diperiksa_at=now, diimpor_oleh=user_id,
         )
-        db.add(check)
+        db.flush()
+        try:
+            with db.begin_nested():
+                db.add(check)
+                db.flush()
+        except IntegrityError as exc:
+            existing = db.scalar(select(TilikOfficialCheck).where(
+                TilikOfficialCheck.external_ref == row["external_ref"],
+                TilikOfficialCheck.sumber == row["sumber"]))
+            if existing is not None and existing.external_ref:
+                if (existing.candidate_id != cand.id
+                        or existing.status_verifikasi_resmi != row["status_resmi"]
+                        or existing.status_duplikasi_global != row["status_duplikasi"]):
+                    raise OfficialError(
+                        "external_ref bentrok untuk hasil berbeda") from exc
+                duplicates.append(row["external_ref"])
+                continue
+            raise OfficialError("external_ref bentrok saat impor") from exc
         # Hasil "belum_diketahui" tidak boleh menurunkan status yang sudah resmi.
         if row["status_resmi"] != "belum_diketahui":
             rec.status_verifikasi_resmi = row["status_resmi"]

@@ -34,7 +34,9 @@ def _error(exc: Exception) -> HTTPException:
 @router.get("/ringkasan")
 def ringkasan(db: Session = Depends(get_db),
               user: User = Depends(require_perm("tilik:read"))):
-    return tilik.pantau_ringkasan(db)
+    hasil = tilik.pantau_ringkasan(db)
+    db.commit()  # rintis_sync di dalam ringkasan membuat rekaman yang hilang
+    return hasil
 
 
 @router.get("/records")
