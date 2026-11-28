@@ -1,23 +1,23 @@
 # Temuan Keamanan — SiberTrace v0.2
 
-Tanggal **2026-11-28**. Audit belum ditutup. Suite gabungan koordinator terbaru **659 passed in 36.18s**, bukan hasil eksekusi dokumentasi ini. Review independen batch selesai; residual rilis tetap tercatat.
+Tanggal **2026-11-29**. Audit belum ditutup. Suite terbaru **681 passed in 37.02s** (Python 3.14 lokal); CI hijau `47b81f2` (run `46177682405`). E2E browser offline impor→review→ekspor PASS. Residual rilis tetap tercatat.
 
 “Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
 
 | Area | Temuan / bukti | Status / residual |
 |---|---|---|
-| ST-001 | Timestamp/profil/mode/pencabutan/kill switch: [RV-004](../.agent/reviews/RV-004.md), [tes mode](../sibertrace/tests/test_mode_lock.py), tes API. | Nilai kill switch rusak tampil aktif (fail-closed) dan berregresi. Expiry/scope izin berjangka belum ditutup. |
-| ST-002 | Output dekompresi dibatasi; rasio byte aktual: [RV-003](../.agent/reviews/RV-003.md), [tes jaringan](../sibertrace/tests/test_network_limits.py), [tes breaker](../sibertrace/tests/test_network_breaker.py). | RED/GREEN tersedia. DNS/read blocking tidak terputus deadline kooperatif; breaker SQLite atomik lintas proses, belum lintas host/NFS. |
-| ST-003 | Kontrak permission/auth: [tes security](../sibertrace/tests/test_security_controls.py), [matriks endpoint](../sibertrace/tests/test_authorization_matrix.py). | 63 guarded route: anonim/expired/role-denied 401/403. Nama role bukan bukti grant. |
+| ST-001 | Timestamp/profil/mode/pencabutan/kill switch: [RV-004](../.agent/reviews/RV-004.md), [tes mode](../sibertrace/tests/test_mode_lock.py), tes API. | Nilai kill switch rusak tampil aktif (fail-closed) dan berregresi. Izin kini wajib `expires_at` belum lewat + `scope` mode; timestamp masa depan ditolak. Residual: deployment proxy/HTTPS. |
+| ST-002 | Output dekompresi dibatasi; rasio byte aktual: [RV-003](../.agent/reviews/RV-003.md), [tes jaringan](../sibertrace/tests/test_network_limits.py), [tes breaker](../sibertrace/tests/test_network_breaker.py). | RED/GREEN tersedia. Fetch blocking lewat child dibunuh pada `max_total_seconds + 1 dtk`; breaker SQLite atomik lintas proses, belum lintas host/NFS. |
+| ST-003 | Kontrak permission/auth: [tes security](../sibertrace/tests/test_security_controls.py), [matriks endpoint](../sibertrace/tests/test_authorization_matrix.py). | 63 guarded route: anonim/expired/role-denied 401/403. Nama role bukan bukti grant. Residual: deployment final/proxy. |
 | ST-004 | Hash teks/path: [RV-001](../.agent/reviews/RV-001.md), [tes pipeline](../sibertrace/tests/test_pipeline.py). Invalidasi: [tes laporan](../sibertrace/tests/test_report_controls.py). | Lifecycle diverifikasi suite; bukti lama tidak otomatis dimigrasi; filesystem TOCTOU tidak terbukti aman. |
-| ST-005 | Approval/profil/claim/status/timestamp: tes laporan. | Anti-reopen, anti-downgrade sent, send claim terfence. Race lintas sesi penutupan belum dibuktikan. |
-| ST-006 | Dua regresi konstruksi provider jaringan gagal sebelum guard: [koordinator](../.agent/coordinator/COMPLETION.md), tes pipeline. | Guard terverifikasi pada skenario ini; tidak ada jaringan nyata. |
-| ST-007 | Origin skema/host/port dan malformed: tes security, [security.py](../sibertrace/security.py), [app.py](../sibertrace/app.py). | Cookie HTTPS Secure berregresi; browser smoke DOM text-only PASS. CSP bukan pengganti escaping; proxy belum diuji. |
-| ST-008 | [RV-002](../.agent/reviews/RV-002.md), tes pipeline, [review fencing](../sibertrace/tests/test_review_fencing.py). | Heartbeat file mtime mencegah job hidup direbut; job basi requeue+finalisasi; claim multiproses. Heartbeat lintas host belum. Lease tidak membatalkan efek luar DB. |
-| P1 impor | Konflik injected/savepoint: [RV-005](../.agent/reviews/RV-005.md), tes pipeline/sources/API. | Regresi tersedia; bukan writer simultan. IntegrityError masih dapat salah dilabeli dedupe. |
+| ST-005 | Approval/profil/claim/status/timestamp: tes laporan, [tes konkurensi](../sibertrace/tests/test_concurrency.py). | Anti-reopen, anti-downgrade sent, send claim terfence; kirim vs kirim 200/409, kirim vs tutup konsisten tanpa partial send. |
+| ST-006 | Dua regresi konstruksi provider jaringan gagal sebelum guard: [koordinator](../.agent/coordinator/COMPLETION.md), tes pipeline, [E2E browser](../sibertrace/tests/browser_smoke.mjs). | Guard terverifikasi; E2E kompetisi offline PASS; tidak ada jaringan/provider nyata. |
+| ST-007 | Origin skema/host/port dan malformed: tes security, [security.py](../sibertrace/security.py), [app.py](../sibertrace/app.py). | Cookie HTTPS Secure berregresi; E2E browser DOM text-only PASS. CSP bukan pengganti escaping; proxy belum diuji. |
+| ST-008 | [RV-002](../.agent/reviews/RV-002.md), tes pipeline, [review fencing](../sibertrace/tests/test_review_fencing.py), [tes konkurensi](../sibertrace/tests/test_concurrency.py). | Heartbeat file mtime mencegah job hidup direbut; job basi requeue+finalisasi; impor/review multiproses satu pemenang. Residual: heartbeat lintas host; lease tidak membatalkan efek luar DB. |
+| P1 impor | Konflik injected/savepoint: [RV-005](../.agent/reviews/RV-005.md), tes pipeline/sources/API, [konkurensi](../sibertrace/tests/test_concurrency.py). | Empat proses impor URL sama menghasilkan satu kandidat. Residual: IntegrityError masih dapat salah dilabeli dedupe; csv.reader/NUL. |
 | P1 AI referensi | Kosong/palsu/prefix80+suffix palsu: koordinator, [tes evidence](../sibertrace/tests/test_ai_evidence.py). | Kutipan utuh/confidence menggating skor; kutipan cocok tidak membuktikan klasifikasi benar. |
 | P1 AI budget/provider | [Tes budget](../sibertrace/tests/test_ai_budget.py), [provider](../sibertrace/tests/test_ai_providers.py). | Reservasi thread+spawn, ledger per profil, double-charge fix; provider eksternal tidak diuji, continuity restore belum. |
-| P1 backup | Overwrite/DB kosong/ledger sidecar: [PR-001](../.agent/tasks/PR-001.md), [tes backup](../sibertrace/tests/test_backup.py). | Guard diterima; file parsial saat I/O failure, kompatibilitas DB dan backup bukti tetap residual. |
+| P1 backup | Overwrite/DB kosong/ledger sidecar: [PR-001](../.agent/tasks/PR-001.md), [tes backup](../sibertrace/tests/test_backup.py). | Guard diterima; staging `.partial` + fsync + hard-link publish rollback tanpa target parsial. Residual: kompatibilitas DB asing dan backup bukti. |
 | P1 AI provider center | Kunci API terenkripsi terpisah dari DB, URL divalidasi, egress terpisah dari crawler: [tes provider center](../sibertrace/tests/test_ai_provider_center.py), [ai_secrets.py](../sibertrace/ai_secrets.py), [ai_providers.py](../sibertrace/ai_providers.py). | 34 item mock/offline lulus; kunci tidak terbaca gagal-aman; provider nyata tidak diuji sehingga tidak ada klaim koneksi/akurasi eksternal. |
 
 ## Hipotesis review umum
@@ -28,6 +28,6 @@ Guard simulasi, kutipan palsu, lifecycle, CSRF dan reviewer fencing kini dilapor
 
 ## Pending
 
-Strict timeout langsung, breaker lintas host/NFS, heartbeat lintas host dan continuity billing provider AI belum selesai. E2E UI review/ekspor penuh, instalasi lock/resolver bersih dan verifikasi release workflow belum; CI GitHub Actions hijau 2026-11-28. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; Mata/Jaring belum diimplementasi.
+Breaker lintas host/NFS, heartbeat lintas host dan continuity billing provider AI belum selesai. Deployment proxy/HTTPS, upgrade dependency drift dan verifikasi release workflow belum; CI GitHub Actions hijau `47b81f2` dan suite lokal 681 lulus. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; Mata/Jaring belum diimplementasi.
 
 [Remediasi](REMEDIATION.md) memisahkan fix tersedia dan acceptance tersisa. [Backup/restore](BACKUP-RESTORE.md) tetap prosedur pemulihan proyek.

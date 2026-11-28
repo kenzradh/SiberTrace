@@ -9,20 +9,22 @@
 
 ### Hardening dan regresi
 - Profil/mode/izin fail-closed; kill switch membuka gate hanya pada literal `false`; pencabutan izin diuji.
-- Batas byte/dekompresi/rasio, deadline kooperatif dan breaker SQLite bersama lintas worker; bukan strict timeout atau breaker lintas host.
+- Batas byte/dekompresi/rasio, deadline kooperatif, dan breaker SQLite bersama lintas worker; semua fetch blocking kini lewat child dengan batas keras `max_total_seconds + 1 dtk`. Breaker lintas host/NFS belum.
 - Hash teks tersimpan/path snapshot diperbaiki; lifecycle approval/ekspor/status laporan diperketat.
-- Worker/reviewer fencing, cancel/recovery; heartbeat file mtime mencegah job hidup direbut, job basi requeue, claim multiproses diuji.
-- Savepoint impor per URL dan parser/input validation; konflik injected bukan bukti writer simultan.
+- Worker/reviewer fencing, cancel/recovery; heartbeat file mtime mencegah job hidup direbut, job basi requeue, impor/review multiproses diuji.
+- Savepoint impor per URL dan parser/input validation; empat proses impor URL sama menghasilkan satu kandidat.
 - Simulasi memblokir konstruksi provider AI jaringan; skor AI mensyaratkan kutipan utuh cocok dan confidence valid; reservasi budget penuh durable per profil dan double-charge usage baru diperbaiki.
 - CSRF membandingkan skema/host/port; cookie Secure saat HTTPS; matriks role mengikuti permission literal.
-- Backup/restore menolak overwrite/DB kosong, dan ledger budget AI dipulihkan sebagai sidecar; [prosedur](docs/BACKUP-RESTORE.md) tetap berlaku.
-- Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 0.2.0.
+- Izin mode nyata wajib `expires_at` belum lewat dan `scope` mode; timestamp masa depan ditolak.
+- Backup/restore menolak overwrite/DB kosong, ledger budget AI dipulihkan sebagai sidecar, dan publish memakai staging `.partial` + fsync + hard link tanpa target parsial; [prosedur](docs/BACKUP-RESTORE.md) tetap berlaku.
+- Penulis SQLite memakai `BEGIN IMMEDIATE` untuk mencegah `SQLITE_BUSY_SNAPSHOT`; kirim laporan terfence pada claim dan `dikirim_at`.
+- `requirements.lock` universal berhash; CI install dari lock. Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 0.2.0.
 
 ### Status validasi
-- Koordinator: **659 passed in 36.18s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
+- Suite aktual: **681 passed in 37.02s** (Python 3.14 lokal, 2026-11-29); CI hijau `47b81f2` (run `46177682405`: test 3.11/3.13, browser, wheel).
 - [Audit](AUDIT-IMPLEMENTASI.md), [hasil](HASIL-PENGUJIAN.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md) membedakan regresi, hipotesis dan residual.
-- Review independen batch selesai dan tiga temuan integrasi diperbaiki RED/GREEN. Browser smoke delapan halaman, wheel smoke dan benchmark klasifikasi/skala tersedia.
-- Residual: strict timeout blocking, breaker lintas host/NFS, heartbeat lintas host, E2E UI review/ekspor penuh, dependency lock + fresh resolver + Python minimum, continuity billing provider nyata, persetujuan rilis akhir. Belum competition-ready.
+- Browser E2E Chromium dalam namespace jaringan offline: impor→investigasi→review→persetujuan→draf laporan→ekspor JSON PASS; wheel smoke dan benchmark klasifikasi/skala tersedia.
+- Residual: breaker lintas host/NFS, heartbeat lintas host, deployment proxy/HTTPS, upgrade dependency drift, continuity billing provider nyata, verifikasi release workflow saat tag, persetujuan rilis akhir. Belum competition-ready.
 - Mata/Jaring tetap rencana. Benchmark sintetis telah dituning, bukan pristine holdout. Target nyata dan AI eksternal sengaja tidak diuji.
 
 ## 0.1.0 — 2026-11-28

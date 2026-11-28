@@ -1,6 +1,6 @@
 # Progres — SiberTrace v0.2
 
-Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabungan koordinator **659 passed in 36.18s**, bukan penjumlahan tes paralel. Review independen batch selesai dan tiga temuan integrasi diperbaiki dengan RED/GREEN. Heartbeat file mtime, recovery live/stale, dan claim multiproses berregresi. Browser smoke delapan halaman/login/impor/DOM aman PASS; alur AI mock dan kunci Tilik ikut diuji. Wheel build/migrasi/seed/frontend smoke PASS. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
+Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite terbaru **681 passed in 37.02s** (Python 3.14 lokal); CI hijau `47b81f2` (run `46177682405`). Browser E2E Chromium offline impor→investigasi→review→ekspor PASS. Lock berhash, hard deadline jaringan, backup crash-safe, `BEGIN IMMEDIATE`, dan race impor/review/kirim laporan sudah diuji. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
 
 ## Posisi saat ini
 
@@ -16,13 +16,13 @@ Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabu
 
 | Scope | Acceptance tersisa |
 |---|---|
-| ST-001 | Expiry/scope izin berjangka; timestamp masa depan. |
-| ST-002 | Strict timeout langsung; breaker lintas proses sudah DB-backed, lintas host/NFS belum. |
-| ST-003–ST-007 | Aksi bisnis allowed diuji terpisah; proxy/HTTPS deployment dan race lintas sesi belum. |
+| ST-001 | Deployment proxy/HTTPS final; expiry/scope/timestamp masa depan sudah ditutup. |
+| ST-002 | Breaker lintas host/NFS dan reset operasional; hard deadline child sudah diuji. |
+| ST-003–ST-007 | Proxy/HTTPS deployment; filesystem TOCTOU bukti dan provider nyata tetap residual. |
 | ST-008 | Heartbeat lintas host/NFS; efek luar DB setelah lease hilang. |
-| P1 impor/AI | Konkurensi writer simultan; continuity billing terhadap provider nyata; provider eksternal tidak diuji. Ledger sudah ikut backup/restore. |
-| P1 Nalar/UI/install | Lock dependensi + fresh resolver + Python minimum; E2E UI impor→review→ekspor penuh. |
-| Rilis | Commit/push, persetujuan akhir; arsip allowlist+manifest+testzip sudah dibangun. |
+| P1 impor/AI | Continuity billing terhadap provider nyata; provider eksternal tidak diuji. Konkurensi impor sudah diuji. Ledger sudah ikut backup/restore. |
+| P1 Nalar/UI/install | Release workflow saat tag dan upgrade drift; E2E UI impor→review→ekspor sudah PASS offline. |
+| Rilis | Commit/push, persetujuan akhir, arsip ulang dari commit final. |
 
 ## Rujukan
 

@@ -68,17 +68,16 @@ Sumber [mode_lock.py](../sibertrace/mode_lock.py), [config.py](../sibertrace/con
 |---|---|
 | `SIBERTRACE_PROFILE` | Default `simulasi`; DB/bukti per profil. Simulasi hanya mode simulasi; investigasi/kompetisi boleh simulasi atau mode nyata yang cocok. |
 | Setting DB `mode` | Tidak dikenal/tidak memenuhi syarat menjadi simulasi melalui `effective_mode`. |
-| `izin.sumber`, `izin.jaringan` | JSON object; `allowed` boolean `true`, timestamp `allowed_at` atau `verified_at` terbaca, `allowed_by` tidak kosong. |
-| `verifikasi.aturan_kompetisi` | Kompetisi perlu `verified: true`, timestamp, `verified_by`, `sumber` tidak kosong. |
+| `izin.sumber`, `izin.jaringan` | JSON object; `allowed` boolean `true`, timestamp `allowed_at` atau `verified_at` terbaca dan bukan masa depan, `allowed_by` tidak kosong, `expires_at` belum lewat, dan `scope` memuat mode target (`investigasi`/`kompetisi`) atau `semua`. |
+| `verifikasi.aturan_kompetisi` | Kompetisi perlu `verified: true`, timestamp bukan masa depan, `verified_by`, `sumber` tidak kosong. |
 | `jadwal.kompetisi` | `start_submit < end_submit`; jadwal bukan izin atau pembatas waktu operasi saat ini. |
 | `network_kill_switch` | Setting DB harus literal string `false` untuk membuka gate ini; hilang, rusak atau `true` memblokir. Seed mengunci `true`. |
-| `SIBERTRACE_NETWORK_ISOLATION` | Default `true`; isolasi bukan izin jaringan. |
 | `SIBERTRACE_AI_DEFAULT_PROVIDER` | Default `none`; pilihan provider tidak memberi izin jaringan. Guard simulasi mendahului konstruksi provider jaringan. |
 
-Pencabutan izin mengembalikan mode efektif ke simulasi. Timestamp tanpa zona masih diterima. Expiry/scope target dan penolakan waktu masa depan belum ditutup. Tampilan summary kill switch invalid dapat berbeda dari gate fail-closed; ST-001 parsial.
+Pencabutan izin mengembalikan mode efektif ke simulasi. Timestamp tanpa zona dianggap UTC. Izin dengan timestamp masa depan, tanpa `expires_at`, sudah kedaluwarsa, atau scope tidak cocok ditolak fail-closed. Tampilan summary kill switch invalid sama-sama fail-closed. Deployment proxy/HTTPS final masih perlu validasi operasional.
 
 ## Bukti dan batas
 
-[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite koordinator terbaru **659 passed in 36.18s** pada 2026-11-28. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): 63 endpoint terlindungi (termasuk Tilik), penolakan anonim/sesi expired/role tanpa izin. Browser smoke delapan halaman dan review independen batch selesai; E2E UI penuh dan proxy deployment belum. Target nyata/AI eksternal sengaja tidak diuji.
+[Tes security](../sibertrace/tests/test_security_controls.py), [mode](../sibertrace/tests/test_mode_lock.py), [review fencing](../sibertrace/tests/test_review_fencing.py), [laporan](../sibertrace/tests/test_report_controls.py), [pipeline](../sibertrace/tests/test_pipeline.py) memberi cakupan terbatas. Suite aktual **681 passed in 37.02s** pada 2026-11-29. [Matriks otorisasi](../sibertrace/tests/test_authorization_matrix.py): 63 endpoint terlindungi (termasuk Tilik), penolakan anonim/sesi expired/role tanpa izin. Browser E2E impor→investigasi→review→ekspor PASS di namespace jaringan offline; proxy deployment belum diuji. Target nyata/AI eksternal sengaja tidak diuji.
 
 Sesi, backup dan permission DB sensitif. Ikuti [BACKUP-RESTORE](BACKUP-RESTORE.md); jangan masukkan kredensial/DB/token/bukti privat ke arsip publik.
