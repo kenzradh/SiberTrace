@@ -16,11 +16,14 @@ import ipaddress
 import json
 import math
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
 import zlib
+from contextlib import closing
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 _CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
@@ -31,29 +34,68 @@ class NetworkBlocked(ValueError):
     """Tujuan/koneksi ditolak kebijakan keamanan."""
 
 
-class NetworkBreaker:
-    """Pemutus darurat: buka setelah N kegagalan beruntun."""
+class DbNetworkBreaker:
+    """Pemutus darurat bersama lintas worker, disimpan di SQLite.
 
-    def __init__(self, threshold: int = 5):
+    `BEGIN IMMEDIATE` membuat hitungan kegagalan serial antarproses sehingga
+    ambang yang sama berlaku untuk seluruh worker, bukan per proses.
+    """
+
+    def __init__(self, path: str | Path, threshold: int = 5):
+        self.path = Path(path)
         self.threshold = max(1, threshold)
-        self.failures = 0
-        self.opened = False
+
+    def _connect(self) -> sqlite3.Connection:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(str(self.path), timeout=5, isolation_level=None)
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute("CREATE TABLE IF NOT EXISTS breaker_state "
+                   "(id INTEGER PRIMARY KEY CHECK(id=1), failures INTEGER NOT NULL, "
+                   "opened INTEGER NOT NULL)")
+        return db
 
     def check(self) -> None:
-        if self.opened:
+        try:
+            with closing(self._connect()) as db:
+                row = db.execute(
+                    "SELECT opened FROM breaker_state WHERE id=1").fetchone()
+        except sqlite3.Error as e:
+            raise NetworkBlocked(f"circuit breaker tidak tersedia: {e}") from e
+        if row and row[0]:
             raise NetworkBlocked("circuit breaker jaringan terbuka")
 
+    def _bump(self, failures: int | None) -> None:
+        # Best effort: check() is the gate, a failed write only weakens early stop.
+        try:
+            with closing(self._connect()) as db:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    if failures is None:
+                        row = db.execute(
+                            "SELECT failures FROM breaker_state WHERE id=1").fetchone()
+                        count = (row[0] if row else 0) + 1
+                        opened = int(count >= self.threshold)
+                    else:
+                        count, opened = failures, 0
+                    db.execute("INSERT INTO breaker_state(id,failures,opened) "
+                               "VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET "
+                               "failures=excluded.failures, opened=excluded.opened",
+                               (count, opened))
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                    raise
+        except sqlite3.Error:
+            pass
+
     def success(self) -> None:
-        self.failures = 0
+        self._bump(failures=0)
 
     def failure(self) -> None:
-        self.failures += 1
-        if self.failures >= self.threshold:
-            self.opened = True
+        self._bump(failures=None)
 
     def reset(self) -> None:
-        self.failures = 0
-        self.opened = False
+        self._bump(failures=0)
 
 
 def is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> tuple[bool, str]:
@@ -126,7 +168,7 @@ def fetch_guarded(url: str, max_bytes: int = 512_256, timeout_s: float = 10.0,
                   *, max_total_seconds: float | None = None,
                   max_decompress_ratio: float = 20.0,
                   transport=None, resolver=resolve_public,
-                  breaker: NetworkBreaker | None = None) -> FetchResult:
+                  breaker: DbNetworkBreaker | None = None) -> FetchResult:
     """GET dengan guard SSRF + pin IP + batas streaming + timeout total."""
     import httpx
 

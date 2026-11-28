@@ -4,7 +4,7 @@
 
 ### Hardening dan regresi
 - Profil/mode/izin fail-closed; kill switch membuka gate hanya pada literal `false`; pencabutan izin diuji.
-- Batas byte/dekompresi/rasio, deadline kooperatif dan breaker per Settings/proses; bukan strict timeout atau breaker terdistribusi.
+- Batas byte/dekompresi/rasio, deadline kooperatif dan breaker SQLite bersama lintas worker; bukan strict timeout atau breaker lintas host.
 - Hash teks tersimpan/path snapshot diperbaiki; lifecycle approval/ekspor/status laporan diperketat.
 - Worker/reviewer fencing, cancel/recovery; heartbeat file mtime mencegah job hidup direbut, job basi requeue, claim multiproses diuji.
 - Savepoint impor per URL dan parser/input validation; konflik injected bukan bukti writer simultan.
@@ -14,10 +14,10 @@
 - Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 0.2.0.
 
 ### Status validasi
-- Koordinator: **458 passed in 27.12s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
+- Koordinator: **467 passed in 28.97s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
 - [Audit](AUDIT-IMPLEMENTASI.md), [hasil](HASIL-PENGUJIAN.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md) membedakan regresi, hipotesis dan residual.
 - Review independen batch selesai dan tiga temuan integrasi diperbaiki RED/GREEN. Browser smoke, wheel smoke dan benchmark ulang tersedia.
-- Residual: strict timeout/breaker terdistribusi, heartbeat lintas host, E2E UI review/ekspor penuh, dependency lock + fresh resolver + Python minimum, continuity ledger AI saat restore, commit/push rilis. Belum competition-ready.
+- Residual: strict timeout blocking, breaker lintas host/NFS, heartbeat lintas host, E2E UI review/ekspor penuh, dependency lock + fresh resolver + Python minimum, continuity billing provider nyata, commit/push rilis. Belum competition-ready.
 - Mata/Jaring tetap rencana. Benchmark sintetis telah dituning, bukan pristine holdout. Target nyata dan AI eksternal sengaja tidak diuji.
 
 ## 0.1.0 — 2026-11-28

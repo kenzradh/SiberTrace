@@ -8,8 +8,9 @@ Default tetap profil simulasi. Backup berisi data sensitif termasuk hash passwor
 
 Memakai API online SQLite, koneksi sumber read-only, nama timestamp mikrodetik. Target existing ditolak secara eksklusif; tidak ditimpa. Verifikasi `PRAGMA integrity_check` dan keberadaan tabel; ini bukan pembuktian integritas bukti atau kompatibilitas skema SiberTrace.
 
-Bila ledger budget AI (`<db>.ai-budget.sqlite3`) ada, backup menyalinnya sebagai sidecar
-`<backup>.ai-budget.sqlite3` dengan guard eksklusif yang sama dan verifikasi integritas.
+Bila ledger budget AI ada, backup menyalinnya sebagai sidecar dengan guard eksklusif
+yang sama dan verifikasi integritas. Path sidecar mengganti suffix DB, bukan menambah:
+`sibertrace_simulasi.db` → `sibertrace_simulasi.ai-budget.sqlite3` (nama backup sama).
 Restore memverifikasi ledger sebelum menulis, lalu memulihkannya ke samping DB target;
 backup lama tanpa sidecar tetap valid. Ledger berisi pemakaian token harian, jadi
 jangan pisahkan dari backup DB.
@@ -35,11 +36,13 @@ restore_db('/path/backup.db', target='/path/restored.db')
 
 Restore tidak menimpa target existing, termasuk sumber sendiri dan ledger AI sidecar.
 CLI `restore <backup>` hanya berhasil bila path DB profil belum ada. Tidak ada
-penghapusan otomatis file lama. Bentrok ledger dicek sebelum DB ditulis agar
-restore tidak berhenti setengah jalan.
+penghapusan otomatis file lama. Preflight memakai `lexists`, jadi symlink menggantung
+juga dianggap bentrok; kedua target dicek sebelum DB ditulis agar restore tidak
+berhenti setengah jalan. Ledger target yang tertinggal ditolak walau backup tidak
+punya sidecar, supaya penghitung budget lama tidak tercampur.
 
 ## Bukti pengujian
 
 Sebelum: 3 tes gagal (overwrite guard backup/restore dan penerimaan DB kosong), 1 roundtrip lulus. Ledger AI sidecar belum ikut backup/restore.
-Sesudah: 9 tes `sibertrace/tests/test_backup.py` lulus, termasuk roundtrip ledger, backup lama tanpa sidecar, bentrok ledger tanpa overwrite, dan penolakan ledger korup sebelum target ditulis. Seluruh suite tercatat di `HASIL-PENGUJIAN.md`.
+Sesudah: 12 tes `sibertrace/tests/test_backup.py` lulus, termasuk roundtrip ledger, backup lama tanpa sidecar, penolakan ledger korup sebelum target ditulis, symlink menggantung pada backup/restore, dan ledger target tertinggal. Seluruh suite tercatat di `HASIL-PENGUJIAN.md`.
 Residual: backup bukan arsip bukti; crash/I/O failure dapat meninggalkan target parsial. Jangan pakai file hasil gagal tanpa verifikasi. Tidak ada jaminan bahwa database non-SiberTrace bertabel akan ditolak.

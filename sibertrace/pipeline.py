@@ -109,8 +109,7 @@ def run_sisir(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
             else:
                 breaker.success()
         except NetworkBlocked as e:
-            if not breaker.opened:
-                breaker.failure()
+            breaker.failure()
             from .rekam import security_event
             security_event(db, "ssrf_block", {"url": cand.url_normatif, "alasan": str(e)[:300]})
             raise StageError(f"jaringan ditolak: {e}") from e

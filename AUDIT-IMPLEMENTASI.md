@@ -1,6 +1,6 @@
 # Audit Implementasi SiberTrace — v0.2
 
-Pembaruan **2026-11-28**. **Audit dan rilis belum selesai.** Suite gabungan koordinator terbaru: **458 passed in 27.12s** (run aktual, bukan penjumlahan). Review independen batch selesai; residual rilis masih tercatat. Tugas dokumentasi ini tidak menjalankan tes, aplikasi, Git, jaringan atau AI.
+Pembaruan **2026-11-28**. **Audit dan rilis belum selesai.** Suite gabungan koordinator terbaru: **467 passed in 28.97s** (run aktual, bukan penjumlahan). Review independen batch selesai; residual rilis masih tercatat. Tugas dokumentasi ini tidak menjalankan tes, aplikasi, Git, jaringan atau AI.
 
 Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebuild. Workspace merupakan repositori Git; status commit/diff tidak diperiksa di sini. Klaim lama “bukan repositori git”, “26 tes final” dan “semua P0 selesai” dicabut.
 
@@ -9,7 +9,7 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 | ID | Acceptance | Status / residual |
 |---|---|---|
 | ST-001 | Profil/mode/izin fail-closed, pencabutan, kill switch konsisten | Matriks profil, timestamp, pencabutan, kill switch fail-closed (nilai rusak tampil aktif) berregresi. Residual: cakupan expiry/scope izin berjangka. |
-| ST-002 | SSRF DNS/IP/redirect, byte/rasio, timeout, isolasi, breaker | Batas dekompresi/rasio/byte, redirect revalidasi, isolasi dan breaker per Settings berregresi. Deadline blocking langsung dan breaker terdistribusi belum. |
+| ST-002 | SSRF DNS/IP/redirect, byte/rasio, timeout, isolasi, breaker | Batas dekompresi/rasio/byte, redirect revalidasi, isolasi berregresi. Breaker DB-backed dibagi lintas worker (multiproses) dengan hitungan atomik. Deadline blocking langsung belum. |
 | ST-003 | Seluruh endpoint RBAC, auth/session, matriks otorisasi | Matriks 169 tes mencakup 38 guarded route: anonim/expired/role-denied 401/403. Aksi allowed diuji terpisah; cookie Secure saat HTTPS. |
 | ST-004 | Hash aktual; bukti berubah/hilang mencabut approval/ekspor | Hash konten tersimpan dan path absolut; invalidasi approval/ekspor berregresi; bukti lama tidak direhash. Filesystem race belum dibuktikan. |
 | ST-005 | Satu laporan aktif, idempotensi/konkurensi, ekspor sah | Lifecycle, dedup, anti-reopen, anti-downgrade sent, send claim terfence. Residual: race lintas sesi penutupan belum diuji. |
@@ -22,7 +22,7 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 | P1-BACKUP | Backup/restore aman, invalid/corrupt, prosedur pemulihan | PR-001, tolak overwrite/DB kosong, roundtrip, sidecar ledger AI ikut dipulihkan tanpa overwrite. Bukan crash-safety penuh. |
 | P1-UI | Detail kandidat terbaca, 13 modul terjaga, E2E | Detail kandidat, 6 halaman, login, impor dan DOM aman lulus browser smoke. E2E UI review/ekspor penuh belum; Mata/Jaring tetap rencana. |
 | P1-INSTALL | Dependency lock, install dan migrasi fresh/upgrade | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS tanpa source asli PASS; versi 0.2.0. Lock registry dan fresh resolver belum. |
-| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch selesai, archive 74 file + manifest + testzip. Commit/push belum; belum competition-ready. |
+| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch selesai, archive 75 file + manifest + testzip di-commit/push; belum competition-ready. |
 
 ## Pemetaan 13 modul
 

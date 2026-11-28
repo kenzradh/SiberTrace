@@ -1,6 +1,6 @@
 # Remediasi dan Acceptance — SiberTrace v0.2
 
-Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **458 passed in 27.12s**, suite gabungan aktual; bukan penutupan seluruh scope.
+Tanggal **2026-11-28**. **Belum selesai.** [Hasil pengujian](../HASIL-PENGUJIAN.md): **467 passed in 28.97s**, suite gabungan aktual; bukan penutupan seluruh scope.
 
 Pembaruan setelah review independen: tiga bug integrasi direproduksi dan diperbaiki
 (double-charge AI, finalisasi investigasi recovery batal, downgrade laporan terkirim).
@@ -17,7 +17,7 @@ belum ada uji continuity billing terhadap provider nyata.
 | Scope | Bukti sebelum/sesudah | Perubahan tersedia | Acceptance tersisa |
 |---|---|---|---|
 | ST-001 | [RV-004](../.agent/reviews/RV-004.md) | Timestamp/jadwal, matriks profil, pencabutan, kill switch fail-closed. | Expiry/scope izin, timestamp masa depan, tampilan nilai rusak. |
-| ST-002 | [RV-003](../.agent/reviews/RV-003.md) | Output dekompresi dibatasi sebelum append, rasio byte aktual, deadline kooperatif, breaker per Settings. | Hard deadline operasi blocking; breaker atomik lintas worker/persisten dan reset. Jalur isolated masih batas total+5 detik. |
+| ST-002 | [RV-003](../.agent/reviews/RV-003.md), [tes breaker](../sibertrace/tests/test_network_breaker.py) | Output dekompresi dibatasi sebelum append, rasio byte aktual, deadline kooperatif, breaker SQLite atomik lintas worker + reset. | Hard deadline operasi blocking; breaker lintas host/NFS belum. Jalur isolated masih batas total+5 detik. |
 | ST-003 | [Matriks](AUTHORIZATION.md), [tes security](../sibertrace/tests/test_security_controls.py) | Auth/session, literal permission, unknown role tanpa grant. | Uji negatif seluruh endpoint, expiry/logout dan deployment final. |
 | ST-004 | [RV-001](../.agent/reviews/RV-001.md), [tes laporan](../sibertrace/tests/test_report_controls.py) | Hash konten tersimpan, path, invalidasi approval/ekspor. | Review independen dan kebijakan bukti lama/hilang; jangan rewrite diam-diam. Filesystem race belum dibuktikan. |
 | ST-005 | Tes laporan | Approval/profil/claim hidup, larangan reopen terminal, timestamp. | Review akhir, idempotensi dan race writer simultan; cek partial send/unique claim. |
@@ -35,7 +35,7 @@ belum ada uji continuity billing terhadap provider nyata.
 
 1. Koordinator menyatukan perubahan paralel dan mencatat suite aktual, tanpa menjumlahkan hitungan parsial.
 2. Reviewer independen memeriksa delta terbaru beserta regresi; hipotesis tetap hipotesis sampai dibuktikan.
-3. Selesaikan acceptance offline; tampilkan blocker strict timeout, breaker terdistribusi dan heartbeat secara eksplisit.
+3. Selesaikan acceptance offline; tampilkan blocker strict timeout dan heartbeat lintas host secara eksplisit.
 4. Validasi instalasi/migrasi, browser dan benchmark; perbarui hasil hanya dari output final.
 5. Inspeksi arsip allowlist, manifest/hash dan kebocoran data. Jangan sebut rilis selesai selama acceptance wajib pending.
 

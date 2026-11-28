@@ -102,3 +102,34 @@ def test_restore_ledger_never_overwrites_existing_target(tmp_path):
         restore_db(backup, settings, str(target))
     assert target.read_bytes() == b"preserve"
     assert target.with_suffix(".ai-budget.sqlite3").read_bytes() == b"ledger-preserve"
+
+
+def test_restore_dangling_ledger_symlink_leaves_no_partial_target(tmp_path):
+    settings = source(tmp_path)
+    _write_ledger(settings)
+    backup = backup_db(settings)
+    target = tmp_path / "restored.db"
+    target.with_suffix(".ai-budget.sqlite3").symlink_to(tmp_path / "missing")
+    with pytest.raises(FileExistsError):
+        restore_db(backup, settings, str(target))
+    assert not target.exists()
+
+
+def test_backup_dangling_sidebar_leaves_no_partial_backup(tmp_path):
+    settings = source(tmp_path)
+    _write_ledger(settings)
+    target = tmp_path / "snapshot.db"
+    target.with_suffix(".ai-budget.sqlite3").symlink_to(tmp_path / "missing")
+    with pytest.raises(FileExistsError):
+        backup_db(settings, str(target))
+    assert not target.exists()
+
+
+def test_restore_legacy_backup_rejects_stale_target_ledger(tmp_path):
+    settings = source(tmp_path)
+    backup = backup_db(settings)
+    target = tmp_path / "legacy.db"
+    target.with_suffix(".ai-budget.sqlite3").write_bytes(b"stale")
+    with pytest.raises(FileExistsError):
+        restore_db(backup, settings, str(target))
+    assert not target.exists()

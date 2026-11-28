@@ -46,7 +46,7 @@ Fixture pernah dipakai tuning; bukan held-out murni dan bukan estimasi akurasi d
 - Dedup rate 1.0; dedup internal dan konsistensi rerun lulus.
 - Durasi benchmark 0.62 detik, RAM peak 104.4 MB. Bukan P50/P95 pipeline,
   bukan load test 100 kandidat, bukan benchmark AI eksternal.
-- Suite gabungan: 458 passed in 27.12s (run final 2026-11-28). Detail
+- Suite gabungan: 467 passed in 28.97s (run final 2026-11-28). Detail
   acceptance dan residual ada di `REMEDIATION.md`.
 
 ## Performa pipeline (target internal, bukan jaminan)

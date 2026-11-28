@@ -1,6 +1,6 @@
 # Hasil Pengujian — SiberTrace v0.2
 
-Pembaruan **2026-11-28**. Eksekusi gabungan koordinator terbaru: **458 passed in 27.12s**, sandbox offline, source read-only, lingkungan allowlist. Ini hasil nyata suite saat ini, bukan penjumlahan laporan agent. Review independen batch selesai; seluruh gate rilis belum selesai.
+Pembaruan **2026-11-28**. Eksekusi gabungan koordinator terbaru: **467 passed in 28.97s**, sandbox offline, source read-only, lingkungan allowlist. Ini hasil nyata suite saat ini, bukan penjumlahan laporan agent. Review independen batch selesai; seluruh gate rilis belum selesai.
 
 Verifikasi tambahan:
 - Browser Chromium nyata, namespace jaringan offline: login cookie, enam halaman tanpa pesan gagal, impor fixture lewat fetch browser, serta rendering payload HTML literal tanpa elemen/eksekusi PASS. Runner tersimpan `sibertrace/tests/run_browser_smoke.py` dan `browser_smoke.mjs`. Node24 WebSocket/CDP dipakai tanpa dependency browser tambahan. Ini smoke, belum E2E UI impor/review/ekspor lengkap. Chromium `--no-sandbox` hanya di dalam bwrap terisolasi; run browser tidak memakai cap address-space karena kebutuhan virtual memory Chromium.
@@ -19,7 +19,7 @@ Verifikasi tambahan:
 | Backup/restore | Tiga regresi gagal; roundtrip sudah lulus; same-path tidak dijalankan sebelum guard karena risiko hang | [PR-001](.agent/tasks/PR-001.md), [RV-001](.agent/reviews/RV-001.md), [tes backup](sibertrace/tests/test_backup.py). Bukan crash-safety penuh. |
 | Hash/path bukti | Hash potongan tersimpan dan prefix path memerlukan koreksi | RV-001, [tes pipeline](sibertrace/tests/test_pipeline.py). Bukti lama tidak otomatis ditulis ulang. |
 | Cancel/lease worker | Hasil worker lama dapat menimpa keadaan baru pada skenario regresi | [RV-002](.agent/reviews/RV-002.md), tes pipeline: UPDATE bersyarat owner/lease/status. Interleaving deterministik, bukan stress multi-proses. |
-| Dekompresi/deadline/breaker | Lima regresi awal dan empat rasio invalid gagal sebelum fix | [RV-003](.agent/reviews/RV-003.md), [tes jaringan](sibertrace/tests/test_network_limits.py). Deadline kooperatif, bukan hard wall-clock. |
+| Dekompresi/deadline/breaker | Lima regresi awal dan empat rasio invalid gagal sebelum fix | [RV-003](.agent/reviews/RV-003.md), [tes jaringan](sibertrace/tests/test_network_limits.py), [tes breaker](sibertrace/tests/test_network_breaker.py). Deadline kooperatif, bukan hard wall-clock; breaker SQLite lintas proses. |
 | Mode/izin | Sepuluh regresi gagal; kill switch true sudah lulus | [RV-004](.agent/reviews/RV-004.md), [tes mode](sibertrace/tests/test_mode_lock.py). Expiry/scope izin masih terbuka. |
 | Impor/parser | Konflik IntegrityError injected dan malformed input direproduksi | [RV-005](.agent/reviews/RV-005.md), tes pipeline, [sources](sibertrace/tests/test_sources.py), [API](sibertrace/tests/test_api.py). Bukan writer simultan. |
 | Simulasi AI | Dua kasus konstruksi provider jaringan gagal sebelum guard | [Koordinator](.agent/coordinator/COMPLETION.md), `test_simulation_never_constructs_network_ai_provider` dalam tes pipeline. Guard sebelum konstruksi terverifikasi pada skenario ini. |
@@ -40,7 +40,7 @@ RV-001 sampai RV-005 adalah review statis; angka suite historis di sana merupaka
 
 ## Residual rilis yang masih terbuka
 
-1. Strict timeout blocking dan breaker atomik lintas worker.
+1. Strict timeout blocking; breaker lintas host/NFS dan reset operasional.
 2. Heartbeat lintas host/NFS (saat ini mtime lokal).
 3. E2E UI penuh impor→review→ekspor.
 4. Dependency lock registry, fresh pip resolver, Python minimum dan upgrade drift.

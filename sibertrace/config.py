@@ -14,11 +14,18 @@ class Settings(BaseSettings):
     _network_breaker: object = PrivateAttr(default=None)
 
     @property
+    def network_breaker_path(self) -> Path:
+        p = Path(self.data_dir)
+        p.mkdir(parents=True, exist_ok=True)
+        # Pemutus darurat dipakai bersama seluruh worker profil yang sama.
+        return p / f"breaker_{self._profile}.sqlite3"
+
+    @property
     def network_breaker(self):
-        # ponytail: state per Settings/proses; multi-proses perlu pemutus bersama.
         if self._network_breaker is None:
-            from .ssrf import NetworkBreaker
-            self._network_breaker = NetworkBreaker(self.network_breaker_threshold)
+            from .ssrf import DbNetworkBreaker
+            self._network_breaker = DbNetworkBreaker(
+                self.network_breaker_path, self.network_breaker_threshold)
         return self._network_breaker
 
     # Profil data (isolasi): simulasi | investigasi | kompetisi.

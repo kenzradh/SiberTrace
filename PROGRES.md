@@ -1,6 +1,6 @@
 # Progres — SiberTrace v0.2
 
-Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabungan koordinator **458 passed in 27.12s**, bukan penjumlahan tes paralel. Review independen batch selesai dan tiga temuan integrasi diperbaiki dengan RED/GREEN. Heartbeat file mtime, recovery live/stale, dan claim multiproses berregresi. Browser smoke enam halaman/login/impor/DOM aman PASS. Wheel build/migrasi/seed/frontend smoke PASS. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
+Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabungan koordinator **467 passed in 28.97s**, bukan penjumlahan tes paralel. Review independen batch selesai dan tiga temuan integrasi diperbaiki dengan RED/GREEN. Heartbeat file mtime, recovery live/stale, dan claim multiproses berregresi. Browser smoke enam halaman/login/impor/DOM aman PASS. Wheel build/migrasi/seed/frontend smoke PASS. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
 
 ## Posisi saat ini
 
@@ -15,7 +15,7 @@ Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabu
 | Scope | Acceptance tersisa |
 |---|---|
 | ST-001 | Expiry/scope izin berjangka; timestamp masa depan. |
-| ST-002 | Strict timeout langsung dan breaker lintas worker; batas kooperatif/lokal harus tetap disebut. |
+| ST-002 | Strict timeout langsung; breaker lintas proses sudah DB-backed, lintas host/NFS belum. |
 | ST-003–ST-007 | Aksi bisnis allowed diuji terpisah; proxy/HTTPS deployment dan race lintas sesi belum. |
 | ST-008 | Heartbeat lintas host/NFS; efek luar DB setelah lease hilang. |
 | P1 impor/AI | Konkurensi writer simultan; continuity billing terhadap provider nyata; provider eksternal tidak diuji. Ledger sudah ikut backup/restore. |

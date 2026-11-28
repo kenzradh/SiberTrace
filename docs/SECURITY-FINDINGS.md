@@ -1,13 +1,13 @@
 # Temuan Keamanan — SiberTrace v0.2
 
-Tanggal **2026-11-28**. Audit belum ditutup. Suite gabungan koordinator terbaru **458 passed in 27.12s**, bukan hasil eksekusi dokumentasi ini. Review independen batch selesai; residual rilis tetap tercatat.
+Tanggal **2026-11-28**. Audit belum ditutup. Suite gabungan koordinator terbaru **467 passed in 28.97s**, bukan hasil eksekusi dokumentasi ini. Review independen batch selesai; residual rilis tetap tercatat.
 
 “Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
 
 | Area | Temuan / bukti | Status / residual |
 |---|---|---|
 | ST-001 | Timestamp/profil/mode/pencabutan/kill switch: [RV-004](../.agent/reviews/RV-004.md), [tes mode](../sibertrace/tests/test_mode_lock.py), tes API. | Nilai kill switch rusak tampil aktif (fail-closed) dan berregresi. Expiry/scope izin berjangka belum ditutup. |
-| ST-002 | Output dekompresi dibatasi; rasio byte aktual: [RV-003](../.agent/reviews/RV-003.md), [tes jaringan](../sibertrace/tests/test_network_limits.py). | RED/GREEN tersedia. DNS/read blocking tidak terputus deadline kooperatif; breaker lokal bukan terdistribusi. |
+| ST-002 | Output dekompresi dibatasi; rasio byte aktual: [RV-003](../.agent/reviews/RV-003.md), [tes jaringan](../sibertrace/tests/test_network_limits.py), [tes breaker](../sibertrace/tests/test_network_breaker.py). | RED/GREEN tersedia. DNS/read blocking tidak terputus deadline kooperatif; breaker SQLite atomik lintas proses, belum lintas host/NFS. |
 | ST-003 | Kontrak permission/auth: [tes security](../sibertrace/tests/test_security_controls.py), [matriks endpoint](../sibertrace/tests/test_authorization_matrix.py). | 38 guarded route: anonim/expired/role-denied 401/403. Nama role bukan bukti grant. |
 | ST-004 | Hash teks/path: [RV-001](../.agent/reviews/RV-001.md), [tes pipeline](../sibertrace/tests/test_pipeline.py). Invalidasi: [tes laporan](../sibertrace/tests/test_report_controls.py). | Lifecycle diverifikasi suite; bukti lama tidak otomatis dimigrasi; filesystem TOCTOU tidak terbukti aman. |
 | ST-005 | Approval/profil/claim/status/timestamp: tes laporan. | Anti-reopen, anti-downgrade sent, send claim terfence. Race lintas sesi penutupan belum dibuktikan. |
@@ -27,6 +27,6 @@ Guard simulasi, kutipan palsu, lifecycle, CSRF dan reviewer fencing kini dilapor
 
 ## Pending
 
-Strict timeout langsung, breaker lintas worker, heartbeat lintas host dan continuity ledger AI saat restore belum selesai. E2E UI review/ekspor penuh, instalasi lock/resolver bersih dan commit/push arsip final belum. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; Mata/Jaring belum diimplementasi.
+Strict timeout langsung, breaker lintas host/NFS, heartbeat lintas host dan continuity billing provider AI belum selesai. E2E UI review/ekspor penuh, instalasi lock/resolver bersih dan commit/push arsip final belum. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; Mata/Jaring belum diimplementasi.
 
 [Remediasi](REMEDIATION.md) memisahkan fix tersedia dan acceptance tersisa. [Backup/restore](BACKUP-RESTORE.md) tetap prosedur pemulihan proyek.

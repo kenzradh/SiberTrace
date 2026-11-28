@@ -5,6 +5,7 @@ berkas backup ke DB target setelah memvalidasi integritasnya.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,7 +36,12 @@ def backup_db(settings: Settings | None = None, target: str | None = None) -> Pa
     out.parent.mkdir(parents=True, exist_ok=True)
     ledger = _budget_path(src)
     sidecar = _budget_path(out)
-    # Reserve exclusively: never overwrite existing backups or source DB.
+    # Reserve both targets before any write: a sidecar clash must not leave a
+    # partial backup behind. lexists also catches dangling symlinks.
+    if os.path.lexists(out):
+        raise FileExistsError(f"target backup sudah ada: {out}")
+    if ledger.exists() and os.path.lexists(sidecar):
+        raise FileExistsError(f"target ledger sudah ada: {sidecar}")
     with out.open("xb"):
         pass
     _copy_sqlite(src, out)
@@ -85,8 +91,12 @@ def restore_db(backup: str | Path, settings: Settings | None = None,
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst_ledger = _budget_path(dst)
     # Restore only to a fresh path; replacing live DB requires manual maintenance.
-    # Check both targets before writing so a ledger clash cannot leave a half restore.
-    if dst_ledger.exists() and src_ledger.exists():
+    # Preflight both targets before writing so a ledger clash cannot leave a
+    # half restore. A stale target ledger is refused even for legacy backups:
+    # pairing it with the restored DB would silently mix budget counters.
+    if os.path.lexists(dst):
+        raise FileExistsError(f"target DB sudah ada: {dst}")
+    if os.path.lexists(dst_ledger):
         raise FileExistsError(f"target ledger sudah ada: {dst_ledger}")
     with dst.open("xb"):
         pass
@@ -95,6 +105,9 @@ def restore_db(backup: str | Path, settings: Settings | None = None,
         with dst_ledger.open("xb"):
             pass
         _copy_sqlite(src_ledger, dst_ledger)
+        side_check = verify_db(dst_ledger)
+        if not side_check["ok"]:
+            raise ValueError(f"ledger AI tidak valid: {side_check['errors']}")
     return dst
 
 
