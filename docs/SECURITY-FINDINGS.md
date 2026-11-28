@@ -1,6 +1,6 @@
 # Temuan Keamanan — SiberTrace v0.2
 
-Tanggal **2026-11-29**. Audit belum ditutup. Suite Tilik terverifikasi **669 passed in 39.29s** pada 2026-11-29, bukan hasil eksekusi dokumentasi ini. Review independen batch selesai; residual rilis tetap tercatat.
+Tanggal **2026-11-29**. Audit belum ditutup. Suite Tilik terverifikasi **672 passed in 40.17s** pada 2026-11-29, bukan hasil eksekusi dokumentasi ini. Review independen batch selesai; residual rilis tetap tercatat.
 
 “Direproduksi” memerlukan regresi/hasil koordinator; “hipotesis” hanya kandidat dari source review. Fix tersedia bukan acceptance seluruh ST selesai. Tidak ada klaim eksploitasi target nyata atau severity final.
 

@@ -650,3 +650,72 @@ def test_impor_ref_bentrok_bersamaan_dianggap_idempoten(env, monkeypatch):
     assert hasil["idempoten"] == ["race-1"]
     assert db.scalar(select(TilikOfficialCheck.id).where(
         TilikOfficialCheck.external_ref == "race-1")) is not None
+
+
+def test_kandidat_sudah_dilaporkan_tidak_bisa_dikirim_ulang(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://sudah-dilaporkan.example/")
+    _valid_bukti(db, cand, users[0])
+    cand.status = "sudah_dilaporkan"
+    rec.status_investigasi = "siap_dikirim"
+    rec.status_review = "disetujui"
+    rec.status_pengiriman = "belum_dikirim"
+    db.commit()
+    with pytest.raises(tilik.TilikConflict):
+        tilik.set_queue(db, rec, "siap_kirim", users[1].id, profile="simulasi")
+    with pytest.raises(tilik.TilikConflict):
+        tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
+    rec.status_investigasi = "kandidat_cadangan"
+    db.commit()
+    with pytest.raises(tilik.TilikError):
+        tilik.take_backup(db, users[1].id, profile="simulasi")
+    assert db.scalar(select(TilikSubmissionEvent.id)) is None
+
+
+def test_kirim_dibatalkan_bila_kandidat_berubah_setelah_record_update(env):
+    settings, db, users = env
+    cand, rec = _add(db, "https://kandidat-berubah.example/")
+    _valid_bukti(db, cand, users[0])
+    _ready_send(db, rec, users[1])
+    tilik.claim_submission(db, rec, users[1].id, profile="simulasi")
+    other_engine = make_engine(str(settings.db_path))
+    other = new_session_factory(other_engine)()
+    try:
+        other.execute(text(
+            "CREATE TRIGGER tilik_flip_candidate "
+            "AFTER UPDATE OF status_pengiriman ON tilik_records "
+            "WHEN NEW.id = %d AND NEW.status_pengiriman = 'dikirim_manual' "
+            "BEGIN UPDATE candidates SET status='ditolak' WHERE id=%d; END"
+            % (rec.id, cand.id)))
+        other.commit()
+        with pytest.raises(tilik.TilikConflict):
+            tilik.record_submission(db, rec, users[1].id, "kunci-berubah-001",
+                                    "terkirim", profile="simulasi")
+    finally:
+        db.rollback()
+        other.execute(text("DROP TRIGGER IF EXISTS tilik_flip_candidate"))
+        other.commit()
+        other.close()
+        other_engine.dispose()
+    db.refresh(rec)
+    assert rec.status_pengiriman == "sedang_dikirim_operator"
+    assert rec.claimed_by == users[1].id
+    assert db.scalar(select(TilikSubmissionEvent.id).where(
+        TilikSubmissionEvent.idempotency_key == "kunci-berubah-001")) is None
+    db.refresh(cand)
+    assert cand.status == "disetujui_dilaporkan"
+
+
+def test_status_resmi_ditolak_tidak_masuk_siap_kirim(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://resmi-ditolak.example/")
+    _valid_bukti(db, cand, users[0])
+    cand.status = "disetujui_dilaporkan"
+    rec.status_review = "disetujui"
+    rec.status_verifikasi_resmi = "ditolak"
+    db.commit()
+    with pytest.raises(tilik.TilikConflict):
+        tilik.set_queue(db, rec, "siap_kirim", users[1].id, profile="simulasi")
+    rec.status_investigasi = "siap_dikirim"
+    db.commit()
+    assert tilik.pantau_ringkasan(db)["siap_dikirim"] == 0

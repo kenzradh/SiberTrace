@@ -48,7 +48,7 @@ Fixture pernah dipakai tuning; bukan held-out murni dan bukan estimasi akurasi d
 - Dedup rate 1.0; dedup internal dan konsistensi rerun lulus.
 - Durasi benchmark 0,82 detik, RAM peak 111,1 MB. Bukan P50/P95 pipeline,
   bukan benchmark AI eksternal.
-- Suite Tilik: 669 passed in 39.29s (run final 2026-11-29, source read-only
+- Suite Tilik: 672 passed in 40.17s (run final 2026-11-29, source read-only
   di sandbox offline). Detail acceptance dan residual ada di `REMEDIATION.md`.
 
 ### Startup

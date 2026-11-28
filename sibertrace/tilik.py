@@ -40,7 +40,7 @@ SEND_RESULTS = {"terkirim": "dikirim_manual", "gagal": "pengiriman_gagal",
 CLAIMABLE_SEND = {"belum_dikirim", "pengiriman_gagal", "pengiriman_tidak_pasti",
                   "menunggu_hasil"}
 DUPLICATE_INTERNAL = ("duplikat_internal", "duplikat_aturan_kompetisi")
-APPROVED_CANDIDATE = ("disetujui_dilaporkan", "sudah_dilaporkan")
+SENDABLE_CANDIDATE = ("disetujui_dilaporkan",)
 
 
 class TilikError(RuntimeError):
@@ -412,8 +412,8 @@ def _duplikat(rec: TilikRecord) -> bool:
             or rec.status_verifikasi_resmi == "duplikat")
 
 
-def _approved_candidate_ids():
-    return select(Candidate.id).where(Candidate.status.in_(APPROVED_CANDIDATE))
+def _sendable_candidate_ids():
+    return select(Candidate.id).where(Candidate.status.in_(SENDABLE_CANDIDATE))
 
 
 def _guard_profile(cand: Candidate, profile: str | None) -> None:
@@ -529,7 +529,9 @@ def set_queue(db: Session, rec: TilikRecord, target: str, user_id: int,
     if target == "siap_kirim":
         if _duplikat(rec):
             raise TilikConflict("kandidat berstatus duplikat; tidak boleh siap kirim")
-        if cand is None or cand.status not in APPROVED_CANDIDATE:
+        if rec.status_verifikasi_resmi == "ditolak":
+            raise TilikConflict("kandidat ditolak resmi; tidak boleh siap kirim")
+        if cand is None or cand.status not in SENDABLE_CANDIDATE:
             raise TilikConflict("kandidat belum disetujui di Sidik")
         if rec.status_review != "disetujui" and rec.status_investigasi not in ("disetujui", "siap_dikirim"):
             raise TilikConflict("kandidat belum disetujui manusia")
@@ -564,7 +566,7 @@ def claim_submission(db: Session, rec: TilikRecord, user_id: int,
         TilikRecord.id == rec.id,
         TilikRecord.status_investigasi == "siap_dikirim",
         TilikRecord.status_review == "disetujui",
-        TilikRecord.candidate_id.in_(_approved_candidate_ids()),
+        TilikRecord.candidate_id.in_(_sendable_candidate_ids()),
         TilikRecord.status_duplikasi_internal.notin_(DUPLICATE_INTERNAL),
         TilikRecord.status_duplikasi_global != "duplikat",
         TilikRecord.status_verifikasi_resmi.notin_(("duplikat", "ditolak")),
@@ -625,7 +627,7 @@ def record_submission(db: Session, rec: TilikRecord, user_id: int, key: str,
         sync_from_candidate(rec, cand)
         db.flush()
     if rec.status_review != "disetujui" or cand is None \
-            or cand.status not in APPROVED_CANDIDATE:
+            or cand.status not in SENDABLE_CANDIDATE:
         raise TilikConflict("persetujuan Sidik tidak lagi berlaku; pengiriman diblokir")
     if _duplikat(rec) or rec.status_verifikasi_resmi == "ditolak":
         raise TilikConflict("kandidat berstatus duplikat/ditolak; pengiriman diblokir")
@@ -649,7 +651,7 @@ def record_submission(db: Session, rec: TilikRecord, user_id: int, key: str,
             TilikRecord.id == rec.id, TilikRecord.claimed_by == user_id,
             TilikRecord.claimed_until > now, TilikRecord.status_investigasi == "siap_dikirim",
             TilikRecord.status_review == "disetujui",
-            TilikRecord.candidate_id.in_(_approved_candidate_ids()),
+            TilikRecord.candidate_id.in_(_sendable_candidate_ids()),
             TilikRecord.status_duplikasi_internal.notin_(DUPLICATE_INTERNAL),
             TilikRecord.status_duplikasi_global != "duplikat",
             TilikRecord.status_verifikasi_resmi.notin_(("duplikat", "ditolak")))
@@ -667,11 +669,13 @@ def record_submission(db: Session, rec: TilikRecord, user_id: int, key: str,
             Candidate.status == "disetujui_dilaporkan").values(
                 status="sudah_dilaporkan").execution_options(
                     synchronize_session=False))
-        if moved.rowcount == 1:
-            db.add(Review(candidate_id=cand.id, user_id=user_id,
-                          dari_status="disetujui_dilaporkan", ke_status="sudah_dilaporkan",
-                          alasan="pengiriman manual dicatat di Tilik",
-                          catatan=f"idempotency={key}"))
+        if moved.rowcount != 1:
+            db.rollback()
+            raise TilikConflict("kandidat berubah; pengiriman dibatalkan")
+        db.add(Review(candidate_id=cand.id, user_id=user_id,
+                      dari_status="disetujui_dilaporkan", ke_status="sudah_dilaporkan",
+                      alasan="pengiriman manual dicatat di Tilik",
+                      catatan=f"idempotency={key}"))
         db.refresh(cand)
     db.refresh(rec)
     refresh_priority(db, rec, cand)
@@ -692,14 +696,14 @@ def take_backup(db: Session, user_id: int, data_dir: str | None = None,
             TilikRecord.status_duplikasi_internal.notin_(DUPLICATE_INTERNAL),
             TilikRecord.status_duplikasi_global != "duplikat",
             TilikRecord.status_verifikasi_resmi.notin_(("valid", "ditolak", "duplikat")),
-            Candidate.status.in_(APPROVED_CANDIDATE),
+            Candidate.status.in_(SENDABLE_CANDIDATE),
         ).order_by(TilikRecord.priority_score.desc(), TilikRecord.id)).all()
     for rec, cand in rows:
         if cand.simulasi and profile != "simulasi":
             continue
         sync_from_candidate(rec, cand)
         db.flush()
-        if rec.status_review != "disetujui" or cand.status not in APPROVED_CANDIDATE:
+        if rec.status_review != "disetujui" or cand.status not in SENDABLE_CANDIDATE:
             continue
         check = integritas.verify_candidate(db, cand, user_id=user_id, data_dir=data_dir)
         if not check["layak"]:
@@ -713,7 +717,7 @@ def take_backup(db: Session, user_id: int, data_dir: str | None = None,
             TilikRecord.status_duplikasi_internal.notin_(DUPLICATE_INTERNAL),
             TilikRecord.status_duplikasi_global != "duplikat",
             TilikRecord.status_verifikasi_resmi.notin_(("valid", "ditolak", "duplikat")),
-            TilikRecord.candidate_id.in_(_approved_candidate_ids()),
+            TilikRecord.candidate_id.in_(_sendable_candidate_ids()),
             or_(TilikRecord.claimed_by.is_(None), TilikRecord.claimed_until.is_(None),
                 TilikRecord.claimed_until < now),
         ).values(status_investigasi="siap_dikirim",
@@ -771,8 +775,13 @@ def pantau_ringkasan(db: Session) -> dict:
         func.count(TilikRecord.id),
         _count(TilikRecord.status_duplikasi_internal == "unik"),
         _count(TilikRecord.status_investigasi.in_(("disetujui", "siap_dikirim"))),
-        _count(and_(TilikRecord.status_investigasi == "siap_dikirim",
-                    TilikRecord.status_pengiriman.in_(("belum_dikirim", "pengiriman_gagal")))),
+        _count(and_(
+            TilikRecord.status_investigasi == "siap_dikirim",
+            TilikRecord.status_pengiriman.in_(("belum_dikirim", "pengiriman_gagal")),
+            TilikRecord.status_review == "disetujui",
+            TilikRecord.status_duplikasi_internal.notin_(DUPLICATE_INTERNAL),
+            TilikRecord.status_duplikasi_global != "duplikat",
+            TilikRecord.status_verifikasi_resmi.notin_(("duplikat", "ditolak")))),
         _count(TilikRecord.status_investigasi == "kandidat_cadangan"),
         _count(TilikRecord.status_pengiriman == "dikirim_manual"),
         _count(TilikRecord.status_pengiriman.in_((

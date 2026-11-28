@@ -92,6 +92,9 @@ integritas bukti. Ini bukan pengiriman; pengiriman tetap aksi manual terpisah.
 - Klaim, pengambilan cadangan, dan pencatatan hasil memakai update bersyarat
   yang memeriksa ulang persetujuan Sidik, status kandidat, duplikat, dan status
   resmi. Persetujuan yang dicabut di tengah proses langsung memblokir kirim.
+- Hanya kandidat `disetujui_dilaporkan` yang boleh masuk antrean kirim, diklaim,
+  atau diambil sebagai cadangan. `sudah_dilaporkan` bersifat terminal dan tidak
+  bisa dikirim ulang lewat Tilik.
 - Pengambilan cadangan mensyaratkan review dan kandidat sudah disetujui,
   melewati duplikat internal, memakai update bersyarat, dan memasang fence
   klaim. Review tidak pernah disetujui otomatis oleh pengambilan cadangan.
@@ -126,7 +129,9 @@ dianggap `tidak_duplikat`; status global yang sudah diketahui tidak dihapus.
 `duplikat_aturan_kompetisi`) dan duplikat global tetap memblokir antrean, klaim,
 cadangan, dan pengiriman walaupun impor resmi menyatakan `valid`. Hasil internal
 tidak ditimpa diam-diam; operator harus menyelesaikan duplikat tersebut lebih
-dulu. Sebaliknya, status resmi tidak menurunkan status internal.
+dulu. Sebaliknya, status resmi tidak menurunkan status internal. Status resmi
+`ditolak` juga memblokir antrean siap kirim dan tidak dihitung sebagai siap kirim
+di ringkasan.
 
 ## API dan izin
 
@@ -165,7 +170,9 @@ cadangan yang tidak otomatis menyetujui review, ringkasan resmi eksklusif,
 pemaksaan URL/sumber API, pemisahan simulasi, integritas bukti, cadangan,
 serialisasi, pencabutan persetujuan setelah klaim, TOCTOU kirim final,
 `external_ref` ganda dalam satu batch, presedensi duplikat internal atas status
-`valid`, dan ringkasan `siap_dikirim` yang tidak menghitung kiriman selesai.
+`valid`, ringkasan `siap_dikirim` yang tidak menghitung kiriman selesai, kandidat
+`sudah_dilaporkan` yang tidak bisa dikirim ulang, pembatalan kirim bila kandidat
+berubah di tengah transaksi, dan status resmi `ditolak` yang tidak masuk siap kirim.
 `test_tilik_sim.py` menguji simulator termasuk penolakan workdir berisi DB.
 Matriks otorisasi memuat router Tilik.
 
