@@ -20,7 +20,6 @@ jobs:
       - run: python -m pytest -q
       - run: python -m build --outdir dist
       - run: python sibertrace/tests/build_audit_archive.py
-      - run: mv sibertrace-audit-*.zip sibertrace-audit-*.zip.sha256 dist/
       - run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
