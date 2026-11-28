@@ -1,6 +1,6 @@
 # Audit Implementasi SiberTrace — v0.2
 
-Pembaruan **2026-11-29**. **Phase 1 stabil; audit dan rilis penuh belum selesai.** Suite gabungan terbaru: **908 passed in 56.16s** (run aktual Python 3.14, bukan penjumlahan), termasuk empat regresi audit Phase 2. CI hijau `47b81f2` (run `46177682405`): test 3.11/3.13, browser, wheel. E2E browser impor→review→ekspor PASS dalam namespace jaringan offline. Review independen snapshot Rintis/Lacak/Pantau/Operasi belum. Residual rilis tetap tercatat.
+Pembaruan **2026-11-29**. **Phase 1 stabil; audit dan rilis penuh belum selesai.** Suite gabungan terbaru: **909 passed in 57.88s** (run aktual Python 3.14, bukan penjumlahan), termasuk empat regresi audit Phase 2. CI hijau `47b81f2` (run `46177682405`): test 3.11/3.13, browser, wheel. E2E browser impor→review→ekspor PASS dalam namespace jaringan offline. Review independen snapshot Rintis/Lacak/Pantau/Operasi belum. Residual rilis tetap tercatat.
 
 Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebuild. Workspace merupakan repositori Git; status commit/diff tidak diperiksa di sini. Klaim lama “bukan repositori git”, “26 tes final” dan “semua P0 selesai” dicabut.
 
@@ -28,6 +28,7 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 | P1-BENCH | Dedupe dan korelasi diukur terpisah 100–100k | [PERFORMA](docs/PERFORMA.md): 100k dedupe 0,300 s (sebelumnya 3,327 s) dan korelasi 6,695 s; proyeksi kolom, profiling 10k, Rust ditunda. Dataset sintetis/tuned, bukan SLA. |
 | P1-TILIK-SPLIT | Tilik tidak menjadi satu modul besar | `tilik.py`/`tilik_official.py` + modul terpisah untuk Rintis/Lacak/Pantau/Mata/Operasi. Pemecahan penuh `tilik.py` menjadi paket ditunda; residual di [STATUS-FITUR](docs/STATUS-FITUR.md). |
 | P1-INSTALL | Dependency lock, install dan migrasi fresh/upgrade | Wheel memuat frontend/alembic/fixture; `requirements.lock` universal berhash; clean venv install lock + editable tanpa resolve ulang; versi 0.2.0. Residual: upgrade drift dan release workflow saat tag. |
+| P1-KOMPETISI | Alur kompetisi offline, review manusia, klaim legal aman | Browser E2E impor→investigasi→review→ekspor PASS; ekspor/kirim terfence approval; tes kemiripan memastikan status kandidat tidak otomatis ilegal. |
 | RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch lama selesai; review snapshot Rintis/Lacak/Pantau/Operasi belum. Suite 908 lulus; arsip 116 source/dokumen lolos manifest/testzip. CI hijau `47b81f2`; release workflow baru teruji saat tag; belum competition-ready. |
 
 ## Pemetaan 13 modul
@@ -52,4 +53,4 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 
 [Ledger koordinator](.agent/coordinator/COMPLETION.md), [hasil pengujian](HASIL-PENGUJIAN.md), [status fitur](docs/STATUS-FITUR.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md), [backup/restore](docs/BACKUP-RESTORE.md), [9Router](docs/AI-9ROUTER.md).
 
-Review statis bukan reproduksi runtime. RED/GREEN historis berlaku pada snapshot yang disebut, bukan seluruh perubahan terbaru. Validasi snapshot ini: **908 passed in 56.16s**, head migrasi `0006_tilik_official_ref_unique`, **37 tabel**, wheel build lulus. Target nyata dan AI eksternal sengaja tidak diuji. Angka performa lama tidak menutup acceptance v0.2.
+Review statis bukan reproduksi runtime. RED/GREEN historis berlaku pada snapshot yang disebut, bukan seluruh perubahan terbaru. Validasi snapshot ini: **909 passed in 57.88s**, head migrasi `0006_tilik_official_ref_unique`, **37 tabel**, wheel build lulus. Target nyata dan AI eksternal sengaja tidak diuji. Angka performa lama tidak menutup acceptance v0.2.

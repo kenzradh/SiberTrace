@@ -62,9 +62,11 @@ dinaikkan hanya karena kode atau tes ada.
 
 Angka berasal dari eksekusi nyata pada 2026-11-29, bukan penjumlahan laporan.
 
-- Suite penuh gabungan: **908 passed, 0 failed, 56,16 s** (run langsung; Python 3.14 lokal).
+- Suite penuh gabungan: **909 passed, 0 failed, 57,88 s** (run langsung; Python 3.14 lokal).
 - Browser smoke Chromium: login, **12 rute**, alur provider AI mock, kunci Tilik,
-  dan payload HTML literal **PASS**.
+  payload HTML literal, dan E2E impor→investigasi→review→ekspor **PASS**.
+- Batas klaim: skor AI/kemiripan tidak mengubah status kandidat menjadi
+  `terindikasi_ilegal`; KPI UI menyebutnya indikasi review, bukan putusan hukum.
 - Wheel: `pip wheel . --no-deps` berhasil; wheel memuat frontend, alembic, dan
   modul baru.
 - Migrasi fresh: `alembic upgrade head` ke `0006_tilik_official_ref_unique`,

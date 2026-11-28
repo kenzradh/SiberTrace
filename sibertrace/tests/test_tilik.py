@@ -722,3 +722,16 @@ def test_status_resmi_ditolak_tidak_masuk_siap_kirim(env):
     rec.status_investigasi = "siap_dikirim"
     db.commit()
     assert tilik.pantau_ringkasan(db)["siap_dikirim"] == 0
+
+def test_kemiripan_internal_tidak_mengubah_status_kandidat(env):
+    _, db, users = env
+    teks = "slot gacor bonus deposit harian layanan pelanggan"
+    cand, rec = _add(db, "https://status-a.example/", text=teks)
+    _add(db, "https://status-b.example/", text=teks)
+    before = cand.status
+    hasil = tilik.check_duplicates(db, cand, user_id=users[0].id)
+    db.refresh(cand)
+    assert hasil["verdict"] == "kemiripan_konten"
+    # Kemiripan hanya indikasi internal; status kandidat tidak menjadi ilegal.
+    assert cand.status == before == "kandidat_baru"
+    assert rec.status_duplikasi_internal == "kemiripan_konten"

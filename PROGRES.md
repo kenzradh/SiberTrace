@@ -1,7 +1,7 @@
 # Progres — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite
-gabungan **908 passed in 56.16s** (Python 3.14 lokal), bukan penjumlahan tes
+gabungan **909 passed in 57.88s** (Python 3.14 lokal), bukan penjumlahan tes
 paralel. CI hijau `47b81f2` (run `46177682405`). Browser E2E Chromium offline
 impor→investigasi→review→ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
 ke `0006_tilik_official_ref_unique` terverifikasi 37 tabel. Review independen
@@ -18,6 +18,8 @@ residual ada di [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
   publik tetap terkunci sampai izin/lisensi diverifikasi.
 - Lacak memisahkan relationship/risk/evidence score dan menampilkan Jaring hanya
   untuk relasi yang didukung sinyal.
+- Alur kompetisi offline (impor→investigasi→review→persetujuan→ekspor) PASS
+  di browser; kemiripan/AI tidak mengubah status kandidat menjadi ilegal.
 - Dedupe Tilik 100k turun 3,327 s → 0,296 s lewat proyeksi kolom; korelasi
   tetap 6,6 s. Profiling menempatkan `_matches`/`levenshtein` dan seed DB
   sebagai biaya utama, bukan dedupe.

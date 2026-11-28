@@ -1,7 +1,7 @@
 # Hasil Pengujian — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. Suite gabungan Phase 1 + snapshot Rintis/Lacak/Pantau/Operasi:
-**908 passed in 56.16s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
+**909 passed in 57.88s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
 Review independen snapshot Rintis/Lacak/Pantau/Operasi belum dijalankan. Semua angka berasal
 dari eksekusi nyata; gate rilis penuh belum selesai.
 
@@ -54,6 +54,21 @@ dari eksekusi nyata; gate rilis penuh belum selesai.
 - Frontend dipecah: `frontend/app.js` 1.360 → 1.016 baris, halaman operasi
   dipindah ke `frontend/pages-ops.js` (344 baris). Browser smoke 12 rute dan
   E2E impor→investigasi→review→ekspor tetap PASS.
+
+## Verifikasi Phase 5
+
+- Alur kompetisi offline berjalan penuh di Chromium: impor fixture → investigasi
+  (risk/evidence) → klaim → review manusia → persetujuan → draf laporan →
+  ekspor JSON. Smoke 12 rute tetap PASS.
+- Ekspor/kirim laporan tetap terfence pada persetujuan manusia; tes laporan
+  menolak ekspor/kirim sebelum approval dan setelah status terminal.
+- Kemiripan konten Tilik hanya mengisi indikasi internal; tes baru memastikan
+  status kandidat tidak berubah menjadi `terindikasi_ilegal`. Pipeline Nalar
+  hanya memindahkan kandidat baru ke `menunggu_pemeriksaan`; status indikasi
+  diisi reviewer. Label KPI UI menjadi "Indikasi (review)" dengan catatan batas
+  klaim.
+- Resume: data kompetisi nyata, aturan submit, dan pengiriman manual ke panitia
+  belum diuji; tidak ada klaim kelayakan resmi.
 
 ## Verifikasi pendukung
 

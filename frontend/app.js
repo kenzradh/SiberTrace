@@ -153,7 +153,7 @@ async function pageKendali(app) {
   app.replaceChildren(
     el("h1", null, "Kendali"),
     el("div", { class: "grid" },
-      kpi(k.total, "Kandidat"), kpi(k.terindikasi_ilegal, "Terindikasi ilegal"),
+      kpi(k.total, "Kandidat"), kpi(k.terindikasi_ilegal, "Indikasi (review)"),
       kpi(k.duplikat, "Duplikat"), kpi(d.antrean.antrian || 0, "Antrean"),
       kpi(d.laporan.jumlah, "Laporan"), kpi(d.sumber_daya.rss_mb + "MB", "RAM"),
       d.tilik ? kpi(d.tilik.total_kandidat, "Tilik total") : null,
@@ -161,6 +161,10 @@ async function pageKendali(app) {
       d.tilik ? kpi(d.tilik.terkirim, "Tilik terkirim") : null,
       d.tilik ? kpi(d.tilik.valid_resmi, "Valid resmi") : null),
     card("Per status", table(["Status", "Jml"], statusRows)),
+    card("Batas klaim", el("p", { class: "muted" },
+      "Angka indikasi berasal dari status review manusia, bukan putusan hukum. " +
+      "Skor AI, kemiripan, dan relasi Lacak hanya sinyal; tidak mengubah status " +
+      "kandidat menjadi ilegal secara otomatis.")),
     card("Per kategori", table(["Kategori", "Jml"], kategoriRows)),
     d.tilik ? card("Tilik — kompetisi",
       table(["Metrik", "Nilai"], [
