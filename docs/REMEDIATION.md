@@ -33,7 +33,7 @@ manual/status resmi; ringkasan Kendali diagregasi SQL (121,6 ms pada 100k).
 | P1-BACKUP | [PR-001](../.agent/tasks/PR-001.md), [prosedur](BACKUP-RESTORE.md) | Exclusive create, penolakan DB kosong/same-path, roundtrip, ledger AI sidecar ikut backup/restore. | File parsial/crash-safety penuh dan kompatibilitas skema asing belum. |
 | P1-NALAR | [Benchmark](../sibertrace/bench.py), [skala](../sibertrace/bench_scale.py) | Rerun final: P/R/F1 1.0, FPR/FNR 0, 0,82 s, RSS 111,1 MB; skala 100–100k terukur. | Dataset tuning, bukan pristine holdout atau validasi dunia nyata; P50/P95 pipeline belum. |
 | P1-UI | [Audit modul](../AUDIT-IMPLEMENTASI.md), [Tilik](TILIK.md) | SPA inti/detail kandidat, halaman Tilik dan AI; 13 modul terjaga. | E2E reproducible; Mata/Jaring tetap direncanakan, tidak dihitung selesai. |
-| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS PASS; CI/release workflow ada; versi 0.2.0. | Lock registry portable, fresh pip resolver, Python minimum, upgrade drift dan verifikasi CI GitHub belum. |
+| P1-INSTALL | [Ledger](../.agent/coordinator/COMPLETION.md), [environment](DEPENDENCY-ENVIRONMENT.md) | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS PASS; CI hijau 2026-11-28 (test 3.11/3.13, browser, wheel), release workflow baru teruji saat tag; versi 0.2.0. | Lock registry portable, fresh pip resolver, Python minimum, upgrade drift dan verifikasi release workflow belum. |
 
 ## Urutan penutupan
 

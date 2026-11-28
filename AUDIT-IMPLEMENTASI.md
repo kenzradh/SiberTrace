@@ -22,7 +22,7 @@ Python/FastAPI, SQLite/Alembic dan frontend Vanilla JS dipertahankan tanpa rebui
 | P1-BACKUP | Backup/restore aman, invalid/corrupt, prosedur pemulihan | PR-001, tolak overwrite/DB kosong, roundtrip, sidecar ledger AI ikut dipulihkan tanpa overwrite. Bukan crash-safety penuh. |
 | P1-UI | Detail kandidat terbaca, 13 modul terjaga, E2E | Detail kandidat, 8 halaman (termasuk Tilik/AI), login, impor, alur AI mock dan DOM aman lulus browser smoke. E2E UI review/ekspor penuh belum; Mata/Jaring tetap rencana. |
 | P1-INSTALL | Dependency lock, install dan migrasi fresh/upgrade | Wheel memuat frontend/alembic/fixture; smoke migrasi/seed/health/JS tanpa source asli PASS; versi 0.2.0. Lock registry dan fresh resolver belum. |
-| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch selesai; arsip sumber dibangun ke dist/ dengan manifest+testzip, CI/release workflow tersedia tetapi belum diverifikasi di GitHub Actions; belum competition-ready. |
+| RELEASE | Review independen, suite final, arsip allowlist dan manifest/hash | Review batch selesai; arsip sumber dibangun ke dist/ dengan manifest+testzip; CI GitHub Actions hijau 2026-11-28 (test 3.11/3.13, browser, wheel), release workflow baru teruji saat tag; belum competition-ready. |
 
 ## Pemetaan 13 modul
 

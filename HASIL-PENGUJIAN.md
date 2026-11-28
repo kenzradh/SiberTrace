@@ -16,7 +16,7 @@ Verifikasi tambahan:
 - AI provider center: 20 fungsi tes / 34 item lulus offline. CRUD provider OpenAI-compatible dan DeepSeek, kunci terenkripsi Fernet terpisah dari DB, katalog mock saat egress tertutup, impor model idempoten, model aktif tanpa restart, status nonaktif dihormati, fallback deterministik, serta test koneksi/discovery 401/403/404/429/timeout teredaksi. Kunci tersimpan yang tidak terbaca menghasilkan `kunci_tidak_terbaca`, bukan 500. Provider nyata (9Router/DeepSeek) tidak diuji tanpa kredensial/izin.
 - Skala impor/API 100–100k kandidat (`python -m sibertrace.bench_scale`, proses terpisah per ukuran): impor 0,16/1,75/17,17/168,12 s; impor ulang 0,02/0,16/1,65/16,65 s; DB 0,50/1,64/11,53/112,78 MB; RSS peak 108,4/110,3/111,4/120,5 MB; `/api/kendali/summary` 9,6/10,3/20,4/121,6 ms; halaman kandidat 4,3/4,0/3,7/3,5 ms. Ringkasan Kendali diagregasi SQL; sebelum perbaikan 16.734 ms pada 100k.
 - Startup dingin/panas (3 run, median): 1,62 s/118,0 MB dan 0,78 s/114,3 MB.
-- CI dan release workflow ditambahkan tetapi belum diverifikasi di GitHub Actions; install bersih dan dependency lock tetap residual.
+- CI GitHub Actions terverifikasi hijau 2026-11-28 (run `46165853975`): test 3.11/3.13, browser smoke, dan wheel lulus. Release workflow baru teruji saat tag; install bersih dan dependency lock tetap residual.
 
 ## Bukti sebelum/sesudah
 

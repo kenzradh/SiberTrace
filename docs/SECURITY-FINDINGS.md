@@ -28,6 +28,6 @@ Guard simulasi, kutipan palsu, lifecycle, CSRF dan reviewer fencing kini dilapor
 
 ## Pending
 
-Strict timeout langsung, breaker lintas host/NFS, heartbeat lintas host dan continuity billing provider AI belum selesai. E2E UI review/ekspor penuh, instalasi lock/resolver bersih dan verifikasi CI GitHub belum. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; Mata/Jaring belum diimplementasi.
+Strict timeout langsung, breaker lintas host/NFS, heartbeat lintas host dan continuity billing provider AI belum selesai. E2E UI review/ekspor penuh, instalasi lock/resolver bersih dan verifikasi release workflow belum; CI GitHub Actions hijau 2026-11-28. Benchmark sintetis dituning tidak membuktikan akurasi dunia nyata; Mata/Jaring belum diimplementasi.
 
 [Remediasi](REMEDIATION.md) memisahkan fix tersedia dan acceptance tersisa. [Backup/restore](BACKUP-RESTORE.md) tetap prosedur pemulihan proyek.
