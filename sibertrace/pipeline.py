@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, time, timedelta
 
 from bs4 import BeautifulSoup
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -449,27 +449,47 @@ def _process_one(db: Session, settings, fixtures: dict, worker_id: str) -> bool:
     if job is None:
         return False
     jid = job.id
+    lease_until = job.lease_until
+    ownership = (Job.id == jid, Job.status == "berjalan",
+                 Job.lease_owner == worker_id, Job.lease_until == lease_until)
     try:
         with db.begin_nested():
             _STAGE_FUNCS[job.stage](db, db.get(Candidate, job.candidate_id), job,
                                     settings, fixtures)
-            job.heartbeat_at = utcnow()
-            job.lease_owner = None
-            job.lease_until = None
-            job.status = "dibatalkan" if job.cancel_requested else "selesai"
-            job.selesai = utcnow()
-            job.error = None
+            with db.no_autoflush:
+                result = db.execute(update(Job).where(
+                    *ownership, Job.lease_until > utcnow()).values(
+                    status=case((Job.cancel_requested.is_(True), "dibatalkan"),
+                                else_="selesai"),
+                    heartbeat_at=utcnow(), lease_owner=None, lease_until=None,
+                    selesai=utcnow(), error=None, next_retry_at=None,
+                ).execution_options(synchronize_session=False))
+            if result.rowcount != 1:
+                raise StageError("lease pekerjaan hilang atau kedaluwarsa")
+            db.refresh(job)
             db.flush()
         db.commit()
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        job = db.get(Job, jid)
+        # Acquire a fenced write before changing retry state. A stale worker
+        # must neither overwrite another owner nor commit its stage writes.
+        result = db.execute(update(Job).where(
+            *ownership, Job.lease_until > utcnow()).values(
+            heartbeat_at=utcnow()).execution_options(synchronize_session=False))
+        if result.rowcount != 1:
+            db.rollback()
+            return True
+        job = db.get(Job, jid, populate_existing=True)
         job.attempts += 1
         job.error = f"{type(e).__name__}: {e}"[:2000]
         job.lease_owner = None
         job.lease_until = None
         job.heartbeat_at = utcnow()
-        if job.attempts < job.max_attempts:
+        if job.cancel_requested:
+            job.status = "dibatalkan"
+            job.selesai = utcnow()
+            job.next_retry_at = None
+        elif job.attempts < job.max_attempts:
             job.status = "antrian"
             job.next_retry_at = utcnow() + timedelta(
                 seconds=settings.retry_backoff_s * (2 ** job.attempts))

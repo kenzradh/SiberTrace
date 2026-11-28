@@ -149,3 +149,100 @@ def test_import_batch_same_dedupe_key_consistent(env):
     first, second = result["hasil"]
     assert first["candidate_id"] == second["candidate_id"]
     assert db.get(Candidate, first["candidate_id"]) is not None
+
+
+@pytest.mark.parametrize("stage_fails", [False, True])
+def test_cancel_during_stage_marks_dibatalkan(env, monkeypatch, stage_fails):
+    from sqlalchemy.orm import Session
+    from sibertrace import pipeline
+    settings, db = env
+    cid = _seed_one(db, settings)
+    start_pipeline(db, [cid])
+
+    original_claim = pipeline._claim_next_job
+
+    def claim(*args):
+        job = original_claim(*args)
+        with Session(db.bind) as other:
+            pipeline.cancel_pipeline(other, cid)
+        return job
+
+    def stage(session, cand, job, settings, fixtures):
+        if stage_fails:
+            raise RuntimeError("fixture failure after cancel")
+
+    monkeypatch.setitem(pipeline._STAGE_FUNCS, "sisir", stage)
+    monkeypatch.setattr(pipeline, "_claim_next_job", claim)
+    pipeline._process_one(db, settings, {}, "worker-a")
+    db.expire_all()
+    job = db.query(Job).filter_by(candidate_id=cid, stage="sisir").one()
+    assert job.status == "dibatalkan"
+    assert job.lease_owner is None
+    assert job.next_retry_at is None
+
+
+@pytest.mark.parametrize("stage_fails", [False, True])
+@pytest.mark.parametrize("new_status", ["selesai", "berjalan"])
+def test_stale_worker_cannot_overwrite_new_owner(env, monkeypatch, stage_fails, new_status):
+    from datetime import timedelta
+    from sqlalchemy import update
+    from sqlalchemy.orm import Session
+    from sibertrace import pipeline
+    settings, db = env
+    cid = _seed_one(db, settings)
+    start_pipeline(db, [cid])
+
+    original_claim = pipeline._claim_next_job
+
+    def claim(*args):
+        job = original_claim(*args)
+        with Session(db.bind) as other:
+            other.execute(update(Job).where(Job.id == job.id).values(
+                status=new_status,
+                lease_owner="worker-b" if new_status == "berjalan" else None,
+                lease_until=utcnow() + timedelta(seconds=300) if new_status == "berjalan" else None,
+                error="new-worker-result", attempts=2))
+            other.commit()
+        return job
+
+    def stage(session, cand, job, settings, fixtures):
+        # Old worker must not commit stage data after ownership was lost.
+        cand.catatan = "stale-stage-write"
+        if stage_fails:
+            raise RuntimeError("old worker failure")
+
+    monkeypatch.setitem(pipeline._STAGE_FUNCS, "sisir", stage)
+    monkeypatch.setattr(pipeline, "_claim_next_job", claim)
+    pipeline._process_one(db, settings, {}, "worker-a")
+    db.expire_all()
+    job = db.query(Job).filter_by(candidate_id=cid, stage="sisir").one()
+    assert job.status == new_status
+    assert job.lease_owner == ("worker-b" if new_status == "berjalan" else None)
+    assert job.error == "new-worker-result"
+    assert job.attempts == 2
+    assert db.get(Candidate, cid).catatan != "stale-stage-write"
+
+
+def test_stage_result_rejected_after_lease_expiry(env, monkeypatch):
+    from datetime import timedelta
+    from sibertrace import pipeline
+    settings, db = env
+    cid = _seed_one(db, settings)
+    start_pipeline(db, [cid])
+    now = utcnow()
+    monkeypatch.setattr(pipeline, "utcnow", lambda: now)
+
+    def stage(session, cand, job, settings, fixtures):
+        cand.catatan = "expired-stage-write"
+        monkeypatch.setattr(pipeline, "utcnow", lambda: now + timedelta(
+            seconds=settings.job_lease_seconds + 1))
+
+    monkeypatch.setitem(pipeline._STAGE_FUNCS, "sisir", stage)
+    pipeline._process_one(db, settings, {}, "worker-a")
+    db.expire_all()
+    job = db.query(Job).filter_by(candidate_id=cid, stage="sisir").one()
+    assert job.status == "berjalan"
+    assert db.get(Candidate, cid).catatan != "expired-stage-write"
+    assert pipeline.recover_orphans(db) == 1
+    db.refresh(job)
+    assert job.status == "antrian"
