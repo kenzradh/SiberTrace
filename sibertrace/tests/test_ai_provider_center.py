@@ -189,6 +189,63 @@ def test_discovery_mock_idempotent_and_zero_network(app_env, monkeypatch):
     assert filtered.json()["total"] == 1
 
 
+def test_task_routing_playground_and_compare_offline(app_env):
+    app, client, settings = app_env
+    login(client, settings)
+    made = []
+    for slug in ("rute-satu", "rute-dua"):
+        data = create_provider(client, nama=slug, slug=slug, koneksi="offline",
+                               endpoint="", api_key="", auth_mode="none", enabled=True)
+        model = client.post(f"/api/nalar/providers/{data['id']}/models", json={
+            "model_id": "model-" + slug, "capabilities": {"structured_output": True}},
+            headers=ORIGIN)
+        assert model.status_code == 200, model.text
+        made.append((data, "model-" + slug))
+    saved = client.post("/api/nalar/routes", json={
+        "task": "klasifikasi", "provider_slug": "rute-satu", "model_id": "model-rute-satu",
+        "fallback_provider_slug": "rute-dua", "fallback_model_id": "model-rute-dua",
+    }, headers=ORIGIN)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["fallback_provider_slug"] == "rute-dua"
+    routes = client.get("/api/nalar/routes")
+    assert routes.status_code == 200
+    task = next(t for t in routes.json()["tasks"] if t["task"] == "klasifikasi")
+    assert [t["role"] for t in task["targets"]] == ["primary", "fallback"]
+    assert all(t["enabled"] for t in task["targets"])
+
+    body = {"title": "Slot", "text": "slot gacor deposit withdraw", "provider_slug": "rute-satu",
+            "model_id": "model-rute-satu"}
+    play = client.post("/api/nalar/playground", json=body, headers=ORIGIN)
+    assert play.status_code == 200, play.text
+    assert play.json()["sintetis"] is True
+    assert play.json()["hasil"]["status"] == "sukses"
+    assert play.json()["provider"] == "rute-satu"
+
+    compared = client.post("/api/nalar/bandingkan", json={
+        "title": "Slot", "text": "slot gacor deposit withdraw",
+        "targets": [{"provider_slug": "rute-satu", "model_id": "model-rute-satu"},
+                    {"provider_slug": "rute-dua", "model_id": "model-rute-dua"}]},
+        headers=ORIGIN)
+    assert compared.status_code == 200, compared.text
+    assert len(compared.json()["hasil"]) == 2
+    assert all(r["status"] == "sukses" for r in compared.json()["hasil"])
+
+    remote = create_provider(client, nama="Remote Playground", slug="remote-playground")
+    blocked = client.post("/api/nalar/playground", json={
+        "title": "x", "text": "x", "provider_slug": remote["slug"]}, headers=ORIGIN)
+    assert blocked.status_code == 400
+    assert "diblokir" in blocked.json()["detail"]
+
+    bad = client.post("/api/nalar/routes", json={
+        "task": "klasifikasi", "provider_slug": "rute-satu", "model_id": "tidak-ada"},
+        headers=ORIGIN)
+    assert bad.status_code == 400
+
+    usage = client.get("/api/nalar/pemakaian")
+    assert usage.status_code == 200
+    assert usage.json()["biaya"]["mata_uang"] == "USD"
+
+
 def test_connection_test_mock_never_uses_network(app_env, monkeypatch):
     from sibertrace import ai_providers
 

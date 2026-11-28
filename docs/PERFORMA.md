@@ -11,8 +11,9 @@ diulang. Semua metrik dapat dihitung ulang oleh penguji.
 - Python 3.14, FastAPI, SQLAlchemy 2, SQLite, bs4, httpx (fixture), pytest.
 - Dataset sintetis lokal: `sibertrace/data/fixtures/` (21 contoh evaluasi pada run di bawah).
 - Command standar: `pytest -q`, `python -m sibertrace.bench` (klasifikasi),
-  `python -m sibertrace.bench_scale` (impor/API 100–100k), dan runner browser
-  `python sibertrace/tests/run_browser_smoke.py`.
+  `python -m sibertrace.bench_scale` (impor/API 100–100k),
+  `python -m sibertrace.bench_korelasi` (dedupe/korelasi terpisah), dan runner
+  browser `python sibertrace/tests/run_browser_smoke.py`.
 
 ## Metrik yang diukur
 
@@ -48,8 +49,8 @@ Fixture pernah dipakai tuning; bukan held-out murni dan bukan estimasi akurasi d
 - Dedup rate 1.0; dedup internal dan konsistensi rerun lulus.
 - Durasi benchmark 0,82 detik, RAM peak 111,1 MB. Bukan P50/P95 pipeline,
   bukan benchmark AI eksternal.
-- Suite Tilik: 672 passed in 40.17s (run final 2026-11-29, source read-only
-  di sandbox offline). Detail acceptance dan residual ada di `REMEDIATION.md`.
+- Suite penuh: **879 passed, 0 failed, 48,442 s** (JUnit, Python 3.14.10 lokal,
+  2026-11-29). Sebelumnya 672 passed; lihat [HASIL-PENGUJIAN](../HASIL-PENGUJIAN.md).
 
 ### Startup
 
@@ -82,6 +83,30 @@ Catatan:
   Python sempat mencapai 16.734 ms pada 100k; versi ini 121,6 ms.
 - Angka pada tabel adalah satu run nyata, bukan SLA. Mesin/IO berbeda dapat
   menggeser hasil.
+
+### Dedupe Tilik dan korelasi Lacak
+
+`python -m sibertrace.bench_korelasi` menjalankan satu proses dan DB baru per
+ukuran. Dedupe dan korelasi diukur terpisah; 1% kandidat ditandai diblokir resmi,
+sebagian kandidat baru sengaja memakai sidik konten/judul yang sama. Dataset
+sintetis, bukan data nyata.
+
+| Kandidat | Seed | Dedupe | Korelasi | Pasangan | RSS peak | DB |
+|---|---|---|---|---|---|---|
+| 100 | 0,05 s | 0,015 s | 0,013 s | 54 | 86,1 MB | <0,01 MB |
+| 1.000 | 0,18 s | 0,029 s | 0,053 s | 180 | 93,9 MB | <0,01 MB |
+| 10.000 | 1,95 s | 0,302 s | 0,578 s | 1.800 | 155,0 MB | 8,38 MB |
+| 100.000 | 22,78 s | 3,461 s | 6,984 s | 18.000 | 776,8 MB | 81,43 MB |
+
+Catatan:
+
+- RSS 100k di sini lebih tinggi dari `bench_scale` karena seluruh kandidat dan
+  rekaman dimuat dalam satu proses benchmark; bukan RSS aplikasi produksi.
+- Dedupe memakai query SQL terindeks untuk URL persis, ternormalisasi, dan kunci
+  kompetisi. Sidik konten disimpan setelah Sisir, sehingga tidak ada pemindaian
+  teks berulang pada setiap pemeriksaan.
+- Rust belum dievaluasi karena profiling belum menunjukkan dedupe sebagai
+  bottleneck dominan; seed dan korelasi lebih besar.
 
 ## Performa pipeline (target internal, bukan jaminan)
 

@@ -337,6 +337,91 @@ def set_default(provider_id: int, payload: dict, db: Session = Depends(get_db),
     return {"provider": row.slug, "model_id": model_id}
 
 
+@router.get("/routes")
+def list_routes(db: Session = Depends(get_db),
+                user: User = Depends(require_perm("settings:read"))):
+    rows = {p.slug: p for p in db.scalars(select(AIProvider).where(
+        AIProvider.deleted_at.is_(None))).all()}
+    tasks = []
+    for task in ai_providers.AI_TASKS:
+        route = ai_providers.route_public(db, task)
+        target_rows = []
+        for target in ai_providers.resolve_targets(db, task):
+            row = rows.get(target["slug"])
+            target_rows.append(dict(target, ada=row is not None,
+                                    enabled=bool(row and row.enabled),
+                                    last_test_status=row.last_test_status if row else "tidak_ada"))
+        tasks.append(dict(route, targets=target_rows))
+    return {"tasks": tasks, "catatan": "Routing hanya menyimpan slug/model; API key tetap terpisah."}
+
+
+@router.post("/routes")
+def set_route(payload: dict, db: Session = Depends(get_db),
+              user: User = Depends(require_perm("settings:write"))):
+    try:
+        saved = ai_providers.save_route(db, payload, user_id=user.id)
+    except ai_providers.ProviderConfigError as e:
+        db.rollback()
+        raise HTTPException(400, str(e)) from e
+    audit(db, "nalar", "rute_tugas_diubah", subjek=saved["task"],
+          detail=saved, user_id=user.id)
+    db.commit()
+    return saved
+
+
+@router.post("/playground")
+def playground(payload: dict, request: Request, db: Session = Depends(get_db),
+               user: User = Depends(require_perm("settings:write"))):
+    title = str(payload.get("title", "") or "")[:500]
+    text = str(payload.get("text", "") or "")[:request.app.state.settings.ai_max_chars]
+    if not text.strip():
+        raise HTTPException(400, "text wajib diisi")
+    try:
+        adapter, label = ai_providers.preview_provider(
+            db, request.app.state.settings, str(payload.get("provider_slug", "") or ""),
+            str(payload.get("model_id", "") or ""))
+    except ai_providers.ProviderConfigError as e:
+        raise HTTPException(400, str(e)) from e
+    result = adapter.classify(title, text,
+                              max_chars=request.app.state.settings.ai_max_chars)
+    audit(db, "nalar", "playground", subjek=label,
+          detail={"status": result.status, "model": result.model}, user_id=user.id)
+    db.commit()
+    return {"provider": label, "sintetis": True, "hasil": result.as_dict()}
+
+
+@router.post("/bandingkan")
+def compare(payload: dict, request: Request, db: Session = Depends(get_db),
+            user: User = Depends(require_perm("settings:write"))):
+    title = str(payload.get("title", "") or "")[:500]
+    text = str(payload.get("text", "") or "")[:request.app.state.settings.ai_max_chars]
+    if not text.strip():
+        raise HTTPException(400, "text wajib diisi")
+    targets = payload.get("targets")
+    if not isinstance(targets, list) or not 1 <= len(targets) <= 5:
+        raise HTTPException(400, "targets harus daftar 1..5")
+    hasil = []
+    for target in targets:
+        if not isinstance(target, dict):
+            raise HTTPException(400, "setiap target harus objek")
+        slug = str(target.get("provider_slug", "") or "")
+        model_id = str(target.get("model_id", "") or "")
+        try:
+            adapter, label = ai_providers.preview_provider(
+                db, request.app.state.settings, slug, model_id)
+        except ai_providers.ProviderConfigError as e:
+            hasil.append({"provider": slug or "echo", "model": model_id,
+                          "status": "diblokir", "alasan": str(e)[:200]})
+            continue
+        hasil.append(dict(adapter.classify(
+            title, text, max_chars=request.app.state.settings.ai_max_chars).as_dict(),
+            provider=label))
+    audit(db, "nalar", "bandingkan_model", subjek="playground",
+          detail={"targets": len(targets)}, user_id=user.id)
+    db.commit()
+    return {"sintetis": True, "hasil": hasil}
+
+
 @router.post("/egress-test")
 def set_egress_test(payload: dict, db: Session = Depends(get_db),
                     user: User = Depends(require_perm("settings:write"))):

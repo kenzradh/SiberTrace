@@ -126,7 +126,8 @@ def get_adapter(slug: str, settings) -> BaseSourceAdapter:
 def import_urls(db: Session, urls: list[str], source_id: int | None = None,
                 kategori_andaian: str | None = None, catatan: str = "",
                 simulasi: bool = True, user_id: int | None = None,
-                ip: str | None = None, profile: str = "simulasi") -> dict:
+                ip: str | None = None, profile: str = "simulasi",
+                commit: bool = True) -> dict:
     """Saring awal: validasi + dedupe kunci kompetisi + kuota sumber.
 
     Hasil per URL: dibuat | duplikat | invalid | kuota_tercapai.
@@ -197,5 +198,6 @@ def import_urls(db: Session, urls: list[str], source_id: int | None = None,
                  user_id=user_id, ip=ip)
         hasil.append({"url": raw, "status": "dibuat", "candidate_id": cand.id})
         ringkasan["dibuat"] += 1
-    db.commit()
+    if commit:
+        db.commit()
     return {"hasil": hasil, "ringkasan": ringkasan}

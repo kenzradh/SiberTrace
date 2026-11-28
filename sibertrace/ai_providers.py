@@ -20,6 +20,8 @@ from .models import AIModel, AIProvider, utcnow
 from .ssrf import is_public_ip
 
 ALLOWED_EGRESS = "ai.egress_test"
+AI_ROUTES_KEY = "ai.routes"
+AI_TASKS = ("klasifikasi", "ringkasan", "vision", "embedding")
 CATALOG_LIMIT_BYTES = 1_048_576
 MAX_IMPORT_MODELS = 500
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -326,6 +328,126 @@ def model_public(row: AIModel) -> dict:
             "synced_at": row.synced_at.isoformat() if row.synced_at else None}
 
 
+def load_routes(db) -> dict:
+    from .models import SystemSetting
+
+    row = db.get(SystemSetting, AI_ROUTES_KEY)
+    if row is None or not row.value:
+        return {}
+    try:
+        data = json.loads(row.value)
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def route_public(db, task: str) -> dict:
+    cfg = load_routes(db).get(task) or {}
+    return {
+        "task": task,
+        "provider_slug": str(cfg.get("provider_slug") or ""),
+        "model_id": str(cfg.get("model_id") or ""),
+        "fallback_provider_slug": str(cfg.get("fallback_provider_slug") or ""),
+        "fallback_model_id": str(cfg.get("fallback_model_id") or ""),
+    }
+
+
+def resolve_targets(db, task: str, default_slug: str = "",
+                    default_model: str = "") -> list[dict]:
+    """Target Primary→fallback untuk satu tugas. Konfigurasi hanya berisi slug/model."""
+    route = route_public(db, task)
+    primary = (route["provider_slug"] or default_slug or "").strip()
+    primary_model = (route["model_id"] or (
+        default_model if primary == default_slug else "") or "").strip()
+    fallback = (route["fallback_provider_slug"] or "").strip()
+    fallback_model = (route["fallback_model_id"] or "").strip()
+    targets = [{"slug": primary, "model": primary_model, "role": "primary"}]
+    if fallback and fallback != primary:
+        targets.append({"slug": fallback, "model": fallback_model, "role": "fallback"})
+    return targets
+
+
+def save_route(db, payload: dict, user_id: int | None = None) -> dict:
+    from .models import AIProvider, SystemSetting, utcnow  # noqa: F401
+
+    task = str(payload.get("task", "")).strip()
+    if task not in AI_TASKS:
+        raise ProviderConfigError("task tidak dikenal")
+    provider_slug = str(payload.get("provider_slug", "")).strip().lower()
+    fallback_slug = str(payload.get("fallback_provider_slug", "")).strip().lower()
+    if not provider_slug:
+        raise ProviderConfigError("provider_slug wajib diisi")
+    rows = {}
+    for slug in {provider_slug, fallback_slug} - {""}:
+        row = db.query(AIProvider).filter(
+            AIProvider.slug == slug, AIProvider.deleted_at.is_(None)).one_or_none()
+        if row is None:
+            raise ProviderConfigError(f"provider {slug} tidak ditemukan")
+        rows[slug] = row
+    for slug, model_id in ((provider_slug, str(payload.get("model_id", "")).strip()),
+                           (fallback_slug, str(payload.get("fallback_model_id", "")).strip())):
+        if not slug or not model_id:
+            continue
+        model = db.query(AIModel).filter(
+            AIModel.provider_id == rows[slug].id,
+            AIModel.model_id == model_id).one_or_none()
+        if model is None:
+            raise ProviderConfigError(f"model {model_id} tidak ada pada provider {slug}")
+        if not model.available:
+            raise ProviderConfigError(f"model {model_id} ditandai tidak tersedia")
+    routes = load_routes(db)
+    routes[task] = {
+        "provider_slug": provider_slug,
+        "model_id": str(payload.get("model_id", "")).strip()[:128],
+        "fallback_provider_slug": fallback_slug,
+        "fallback_model_id": str(payload.get("fallback_model_id", "")).strip()[:128],
+    }
+    row = db.get(SystemSetting, AI_ROUTES_KEY)
+    if row is None:
+        db.add(SystemSetting(key=AI_ROUTES_KEY,
+                             value=json.dumps(routes, ensure_ascii=False),
+                             updated_by=user_id))
+    else:
+        row.value = json.dumps(routes, ensure_ascii=False)
+        row.updated_by = user_id
+    db.commit()
+    return route_public(db, task)
+
+
+def preview_provider(db, settings, provider_slug: str = "", model_id: str = ""):
+    """Adapter untuk Playground/bandingkan; mode simulasi tidak pernah jaringan."""
+    from . import mode_lock
+    from .ai import EchoProvider, provider_from_row
+    from .models import AIProvider
+
+    slug = (provider_slug or "").strip()
+    if not slug:
+        row = None
+    else:
+        row = db.query(AIProvider).filter(
+            AIProvider.slug == slug, AIProvider.deleted_at.is_(None)).one_or_none()
+        if row is None:
+            raise ProviderConfigError("provider tidak ditemukan")
+        if not row.enabled:
+            raise ProviderConfigError("provider nonaktif")
+        if not row.available:
+            raise ProviderConfigError("provider ditandai tidak tersedia")
+        if row.koneksi != "offline" and (
+                mode_lock.effective_mode(db, settings.profile) == "simulasi"
+                or not mode_lock.network_allowed(db, settings.profile)):
+            raise ProviderConfigError("provider jaringan diblokir pada mode simulasi/tanpa izin")
+        if model_id:
+            model = db.query(AIModel).filter(
+                AIModel.provider_id == row.id, AIModel.model_id == model_id,
+                AIModel.available.is_(True)).one_or_none()
+            if model is None:
+                raise ProviderConfigError("model tidak tersedia pada provider")
+        adapter = provider_from_row(row, model_id or row.model, settings)
+        return adapter, row.slug
+    adapter = EchoProvider()
+    return adapter, "echo"
+
+
 def usage_summary(db, days: int = 30) -> dict:
     from .models import AIAnalysis
     cutoff = utcnow() - timedelta(days=days)
@@ -353,7 +475,45 @@ def usage_summary(db, days: int = 30) -> dict:
             "token_out": sum(r.token_out or 0 for r in rows),
             "gagal": sum(1 for r in rows if r.status == "error"),
             "p50_ms": pct(0.5), "p95_ms": pct(0.95),
-            "per_model": sorted(per.values(), key=lambda x: -x["request"])}
+            "per_model": sorted(per.values(), key=lambda x: -x["request"]),
+            "biaya": _cost_estimate(db, rows)}
+
+
+def _cost_estimate(db, rows) -> dict:
+    """Estimasi biaya dari harga katalog; bukan tagihan vendor."""
+    from .models import AIProvider
+
+    providers = {p.slug: p for p in db.query(AIProvider).all()}
+    prices = {}
+    total = known = 0.0
+    unknown = 0
+    per = {}
+    for r in rows:
+        key = (r.provider, r.model or "-")
+        if key not in per:
+            provider = providers.get(r.provider)
+            model = None
+            if provider is not None and r.model:
+                model = db.query(AIModel).filter(
+                    AIModel.provider_id == provider.id,
+                    AIModel.model_id == r.model).one_or_none()
+            prices[key] = (model.input_price if model else None,
+                           model.output_price if model else None)
+            per[key] = 0.0
+        price_in, price_out = prices[key]
+        if price_in is None and price_out is None:
+            unknown += 1
+            continue
+        estimate = ((r.token_in or 0) / 1_000_000) * (price_in or 0) + \
+                   ((r.token_out or 0) / 1_000_000) * (price_out or 0)
+        per[key] += estimate
+        total += estimate
+        known += 1
+    return {"mata_uang": "USD", "total": round(total, 6),
+            "request_dengan_harga": int(known), "request_tanpa_harga": unknown,
+            "per_model": [{"provider": k[0], "model": k[1], "estimasi": round(v, 6)}
+                          for k, v in per.items()],
+            "catatan": "Estimasi dari harga katalog, bukan tagihan vendor."}
 
 
 def test_and_record(db, settings: Settings, provider: AIProvider) -> dict:

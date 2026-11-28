@@ -127,6 +127,11 @@ def run_sisir(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
     }
     _upsert_scan(db, cand, "sisir", data)
     cand.title_hash = _title_hash(title)
+    from .tilik import content_fingerprint, ensure_record
+    rec = ensure_record(db, cand)
+    if title or meta_desc or text:
+        rec.content_fingerprint = content_fingerprint(
+            " ".join((title, meta_desc, text))[:6000])
     dom = _domain_by_host(db, cand.host)
     if dom is not None:
         dom.status = "aktif" if status == 200 else ("mati" if status == 404 else "teriksa")
@@ -186,37 +191,55 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
 
     # Provider dari konfigurasi admin (DB), bukan hanya default env.
     row = db.get(SystemSetting, "ai.provider")
-    provider_slug = (row.value if row else settings.ai_default_provider) or "none"
+    default_slug = (row.value if row else settings.ai_default_provider) or "none"
+    model_row = db.get(SystemSetting, "ai.model")
+    default_model = model_row.value if model_row else ""
+    from . import ai_providers
+    targets = ai_providers.resolve_targets(
+        db, "klasifikasi", default_slug, default_model or "")
+    provider_slug = targets[0]["slug"]
     if provider_slug != "none":
-        prov_row = None
         from .models import AIProvider
-        prov_row = db.scalar(select(AIProvider).where(AIProvider.slug == provider_slug))
         deterministik = classify(
             title=data.get("judul", ""), meta_desc=data.get("deskripsi", ""),
             text=data.get("teks", ""), host=cand.host, http_status=data.get("status"))
         zona = settings.ai_min_deterministic_score <= deterministik.total \
             <= settings.ai_max_deterministic_score
         budget_ok = _ai_daily_tokens(db) < settings.ai_daily_token_budget
-        if provider_slug not in ("none", "echo") and (
-                cand.simulasi or current_mode(db, settings.profile) == "simulasi"
-                or not mode_lock.network_allowed(db, settings.profile)):
-            ai_dict = {"status": "diabaikan", "provider": provider_slug,
-                       "alasan": "AI jaringan dilarang pada simulasi atau tanpa izin jaringan"}
-        elif prov_row is None or not prov_row.enabled or not prov_row.available:
-            ai_dict = {"status": "diabaikan", "provider": provider_slug,
-                       "alasan": "provider nonaktif/tidak tersedia"}
-        elif not budget_ok:
+        selected = []
+        blocked_reason = "provider nonaktif/tidak tersedia"
+        for target in targets:
+            slug = target["slug"]
+            if slug in ("", "none"):
+                continue
+            prov_row = db.scalar(select(AIProvider).where(
+                AIProvider.slug == slug, AIProvider.deleted_at.is_(None)))
+            offline = bool(prov_row and prov_row.koneksi == "offline")
+            if slug != "echo" and not offline and (
+                    cand.simulasi or current_mode(db, settings.profile) == "simulasi"
+                    or not mode_lock.network_allowed(db, settings.profile)):
+                blocked_reason = "AI jaringan dilarang pada simulasi atau tanpa izin jaringan"
+                continue
+            if prov_row is None or not prov_row.enabled or not prov_row.available:
+                blocked_reason = "provider nonaktif/tidak tersedia"
+                continue
+            selected.append((target, prov_row))
+        if not budget_ok:
             ai_dict = {"status": "diabaikan", "provider": provider_slug,
                        "alasan": "anggaran token harian habis"}
         elif not zona:
             ai_dict = {"status": "diabaikan", "provider": provider_slug,
                        "alasan": "skor deterministik di luar zona abu-abu (hemat biaya)"}
+        elif not selected:
+            ai_dict = {"status": "diabaikan", "provider": provider_slug,
+                       "alasan": blocked_reason}
         else:
             from .ai import provider_from_row
             from .ai_budget import reserve_daily_tokens
-            # ponytail: conservative admission units, not verified vendor billing;
-            # charge full reservation even timeout/rollback, never refund.
-            reserved = 2 * settings.ai_max_chars * 4 + 4096 + settings.ai_max_output_tokens
+            # ponytail: conservative admission units for every titled target,
+            # not verified vendor billing; charge full reservation, never refund.
+            base = 2 * settings.ai_max_chars * 4 + 4096 + settings.ai_max_output_tokens
+            reserved = base * len(selected)
             try:
                 charged = reserve_daily_tokens(
                     settings.db_path.with_suffix(".ai-budget.sqlite3"), amount=reserved,
@@ -225,16 +248,29 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
                     ai_dict = {"status": "diabaikan", "provider": provider_slug,
                                "alasan": "anggaran tidak cukup untuk reservasi penuh"}
                 else:
-                    model_row = db.get(SystemSetting, "ai.model")
-                    model_id = (model_row.value if model_row else "") or prov_row.model
-                    provider = provider_from_row(prov_row, model_id, settings)
-                    if not provider.available():
-                        ai_dict = {"status": "diabaikan", "provider": provider_slug,
-                                   "alasan": "API key provider belum dipasang"}
-                    else:
+                    primary_slug = selected[0][0]["slug"]
+                    ai_dict = None
+                    for target, prov_row in selected:
+                        slug = target["slug"]
+                        model_id = target["model"] or prov_row.model
+                        provider = provider_from_row(prov_row, model_id, settings)
+                        if prov_row.koneksi == "offline":
+                            provider.slug = slug
+                        if not provider.available():
+                            ai_dict = {"status": "diabaikan", "provider": slug,
+                                       "alasan": "API key provider belum dipasang"}
+                            continue
                         res = provider.classify(data.get("judul", ""), data.get("teks", ""),
                                                 max_chars=settings.ai_max_chars)
                         ai_dict = res.as_dict()
+                        ai_dict["provider"] = slug
+                        if target["role"] == "fallback":
+                            ai_dict["fallback_dari"] = primary_slug
+                        if res.status == "sukses":
+                            provider_slug = slug
+                            break
+                    ai_dict = ai_dict or {"status": "error", "provider": provider_slug,
+                                          "alasan": "tidak ada target AI yang dapat dipanggil"}
                     ai_dict["reserved_tokens"] = reserved
                     ai_dict["daily_charged"] = charged
             except Exception as e:  # noqa: BLE001

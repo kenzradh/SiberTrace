@@ -6,9 +6,10 @@ jangan menyebut sesuatu duplikat resmi tanpa keputusan panitia.**
 
 Integrasi: Jelajah/Saring (kandidat + kunci dedup), Sidik (keputusan manusia),
 Bukti (integritas), Lapor (laporan historis), Kendali (statistik), Tameng
-(izin/role), Rekam (audit). Rintis, Lacak, dan Pantau tidak ditambahkan sebagai
-modul terpisah; kemampuannya ada di Tilik (`rintis_sync`, `lacak_riwayat`,
-`pantau_ringkasan`).
+(izin/role), Rekam (audit). Rintis, Lacak, Pantau, Mata, dan Operasi sekarang
+punya modul sendiri; Tilik tetap lapisan deduplikasi/prioritas/antrean, bukan
+modul ke-14 dan bukan pemilik bank kandidat kedua. `rintis_sync` di Tilik hanya
+mendaftarkan kandidat lama yang belum punya rekaman, bukan menggantikan Rintis.
 
 ## Batas yang tidak dilanggar
 
@@ -55,6 +56,12 @@ Saring sudah menolak duplikat kunci sebelum kandidat dibuat. Tilik tetap
 memeriksa lapisan lain untuk data lama, kemiripan konten, dan temuan lintas
 anggota. SimHash tidak pernah dipakai sebagai putusan resmi.
 
+Pemeriksaan duplikat memakai query SQL terindeks untuk URL persis, URL
+ternormalisasi, dan kunci kompetisi; bukan lagi memindai seluruh tabel kandidat
+di Python. Sidik konten disimpan di `TilikRecord.content_fingerprint` setelah
+Sisir agar teks tidak dipindai berulang. Benchmark dedupe terpisah dari korelasi
+ada di [PERFORMA](PERFORMA.md) dan `sibertrace/bench_korelasi.py`.
+
 ## Prioritas
 
 Skor 0–100, disimpan bersama komponen dan bobotnya:
@@ -93,8 +100,8 @@ integritas bukti. Ini bukan pengiriman; pengiriman tetap aksi manual terpisah.
   yang memeriksa ulang persetujuan Sidik, status kandidat, duplikat, dan status
   resmi. Persetujuan yang dicabut di tengah proses langsung memblokir kirim.
 - Hanya kandidat `disetujui_dilaporkan` yang boleh masuk antrean kirim, diklaim,
-  atau diambil sebagai cadangan. `sudah_dilaporkan` bersifat terminal, tidak bisa
-  dikirim ulang lewat Tilik, dan tidak dihitung di antrean/ringkasan siap kirim.
+  atau diambil sebagai cadangan. `sudah_dilaporkan` bersifat terminal, tidak bisa dikirim ulang lewat Tilik,
+  dan tidak dihitung sebagai siap kirim.
 - Pengambilan cadangan mensyaratkan review dan kandidat sudah disetujui,
   melewati duplikat internal, memakai update bersyarat, dan memasang fence
   klaim. Review tidak pernah disetujui otomatis oleh pengambilan cadangan.

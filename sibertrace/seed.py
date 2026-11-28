@@ -52,6 +52,16 @@ def seed(db, settings: Settings, run_pipeline: bool = True) -> dict:
                   ketentuan="Data sintetis untuk pengembangan & pengujian; BUKAN data investigasi nyata.",
                   tanggal_periksa_ketentuan=utcnow(), kuota_harian=1000,
                   enabled=(profile == "simulasi")))
+    db.add(Source(slug="rintis_fixture", nama="Rintis fixture domain",
+                  jenis="fixture",
+                  ketentuan="Data domain sintetis; bukan registri nyata.",
+                  tanggal_periksa_ketentuan=utcnow(), kuota_harian=1000,
+                  enabled=(profile == "simulasi")))
+    db.add(Source(slug="rintis_public", nama="Rintis mirror publik",
+                  jenis="mirror",
+                  ketentuan="Terkunci sampai lisensi dan izin sumber diverifikasi.",
+                  tanggal_periksa_ketentuan=None, kuota_harian=500,
+                  enabled=False))
 
     db.add(AIProvider(slug="echo", nama="Echo (offline)", tipe="offline",
                       koneksi="offline", auth_mode="none",
@@ -88,6 +98,19 @@ def seed(db, settings: Settings, run_pipeline: bool = True) -> dict:
     _set(db, "tilik.official_api", _json({
         "enabled": False, "url": "", "sumber": "", "timeout_s": 10,
         "catatan": "API resmi hanya dipakai bila dikonfigurasi dan diizinkan eksplisit."}))
+    _set(db, "rintis.sumber", _json({
+        "fixture_domain": {"allowed": True, "verified": True,
+                           "license": "sintetis",
+                           "catatan": "fixture lokal; bukan registri nyata"},
+        "public_mirror": {"allowed": False, "verified": False,
+                          "license": "",
+                          "catatan": "terkunci sampai lisensi/ketentuan diverifikasi"}}))
+    _set(db, "pantau.jadwal", _json({
+        "interval_hours": 24, "mode_default": "simulasi",
+        "catatan": "mode simulasi default; pemeriksaan nyata butuh izin sumber/jaringan"}))
+    _set(db, "operasi.batas", _json({
+        "max_kandidat_per_siklus": 50, "max_rintis_per_siklus": 100,
+        "max_analisis_lacak": 200, "max_pemeriksaan_pantau": 50}))
     _set(db, "izin.tilik_api", _json({
         "allowed": False, "allowed_by": None, "allowed_at": None,
         "catatan": "terkunci default; bukan akses ke akun peserta lain"}))

@@ -56,6 +56,13 @@ Pengaturan → AI dan router `sibertrace/routers/ai_providers.py`:
   (`ai.model`, `ai.provider`) dapat diganti tanpa restart.
 - Mesin tetap deterministik saat provider nonaktif, gagal, atau tanpa kunci:
   klasifikasi jatuh ke aturan dan kejadian AI dicatat.
+- Routing per tugas (`ai.routes`) menyimpan slug/model primary dan fallback;
+  pipeline `klasifikasi` mencoba primary lalu fallback. Playground dan
+  bandingkan memakai adapter yang sama dan tidak pernah jaringan pada simulasi.
+- Biaya di `/api/nalar/pemakaian` adalah estimasi harga katalog, bukan tagihan
+  vendor. Batas efektif pipeline adalah `ai.daily_token_budget`.
+- Konfigurasi 9Router, kesehatan, budget, `secret.key`, dan backup/restore:
+  [AI-9ROUTER](AI-9ROUTER.md).
 
 ## Strategi penggunaan (akurasi / biaya / latensi / RAM)
 

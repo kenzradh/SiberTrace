@@ -1,33 +1,56 @@
 # Progres — SiberTrace v0.2
 
-Pembaruan **2026-11-28**. **Belum selesai; belum competition-ready.** Suite gabungan koordinator **659 passed in 36.18s**, bukan penjumlahan tes paralel. Review independen batch selesai dan tiga temuan integrasi diperbaiki dengan RED/GREEN. Heartbeat file mtime, recovery live/stale, dan claim multiproses berregresi. Browser smoke delapan halaman/login/impor/DOM aman PASS; alur AI mock dan kunci Tilik ikut diuji. Wheel build/migrasi/seed/frontend smoke PASS. Detail batas dan gate terbuka ada di `docs/REMEDIATION.md`.
+Pembaruan **2026-11-29**. **Belum selesai; belum competition-ready.** Suite
+snapshot ini **879 passed in 48.44s**, bukan penjumlahan tes paralel. Browser
+smoke 12 rute PASS; wheel build dan migrasi fresh ke
+`0006_tilik_official_ref_unique` lulus. Review independen snapshot baru belum
+dijalankan. Detail status dan residual ada di
+[docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
 
 ## Posisi saat ini
 
-- Backend FastAPI/SQLite dan frontend Vanilla JS dipertahankan; hardening tanpa rebuild.
-- Regresi terbatas tersedia untuk mode/izin, batas fetch, hash bukti, worker fencing dan konflik impor. Review historis bukan review final seluruh rilis.
-- Review independen batch selesai; guard simulasi AI, kutipan palsu, impor, lifecycle laporan, CSRF, reviewer fencing, budget dan recovery heartbeat memiliki regresi suite.
-- Klaim lama “semua P0 selesai”, “benchmark nyata” dan “26 tes final” dicabut. Benchmark memakai fixture sintetis yang telah dituning.
-- Seluruh 13 nama modul dipertahankan. Mata/OCR dan Jaring/relasi domain masih rencana, bukan fitur selesai.
-- Pusat penyedia AI (OpenAI-compatible/DeepSeek) selesai untuk jalur mock/offline: kunci terenkripsi, discovery katalog, model aktif tanpa restart, gate egress, dan fallback aman. Provider nyata belum diuji tanpa kredensial/izin.
-- Tilik menambahkan deduplikasi, prioritas, antrean, klaim, pengiriman manual dan status resmi terpisah. Ringkasan Kendali diagregasi SQL (121,6 ms pada 100k kandidat).
+- Backend FastAPI/SQLite dan frontend Vanilla JS dipertahankan; hardening tanpa
+  rebuild.
+- 13 modul utama tetap. Rintis, Lacak, Pantau, Mata, Operasi, dan Tilik adalah
+  lapisan/modul pendukung, bukan bank kandidat kedua dan bukan modul utama ke-14.
+- Rintis berjalan dari fixture lawful dengan provenance/checkpoint; sumber
+  publik tetap terkunci sampai izin/lisensi diverifikasi.
+- Lacak memisahkan relationship/risk/evidence score dan menampilkan Jaring hanya
+  untuk relasi yang didukung sinyal.
+- Pantau mengelola kasus/watchlist/status/notifikasi/audit; pemeriksaan dipicu
+  eksplisit atau siklus Operasi, bukan scheduler latar mandiri.
+- Operasi menjalankan satu bank kandidat dari Rintis sampai Pantau, lalu
+  mencatat kesiapan `sidik_tilik_lapor`; keputusan Sidik/kirim/laporan tetap
+  manusia.
+- Mata menganalisis struktur HTML; OCR piksel terkunci.
+- Pusat AI mock/offline menyediakan routing per tugas, fallback, health,
+  Playground, bandingkan, dan estimasi biaya. 9Router/DeepSeek/Ollama nyata
+  belum diuji; budget per provider belum ditegakkan terpisah.
+- Tilik tetap lapisan dedup/prioritas/antrean/pengiriman manual. Dedupe memakai
+  query terindeks; sidik konten disimpan setelah Sisir.
+- Benchmark 100k: dedupe 3,461 s, korelasi 6,984 s, 18.000 pasangan, RSS peak
+  776,8 MB, DB 81,43 MB. Dataset sintetis/tuned, bukan SLA.
+- Ringkasan Kendali diagregasi SQL (121,6 ms pada 100k kandidat, run
+  2026-11-28).
 
 ## Pending sebelum rilis
 
 | Scope | Acceptance tersisa |
 |---|---|
-| ST-001 | Expiry/scope izin berjangka; timestamp masa depan. |
-| ST-002 | Strict timeout langsung; breaker lintas proses sudah DB-backed, lintas host/NFS belum. |
-| ST-003–ST-007 | Aksi bisnis allowed diuji terpisah; proxy/HTTPS deployment dan race lintas sesi belum. |
-| ST-008 | Heartbeat lintas host/NFS; efek luar DB setelah lease hilang. |
-| P1 impor/AI | Konkurensi writer simultan; continuity billing terhadap provider nyata; provider eksternal tidak diuji. Ledger sudah ikut backup/restore. |
-| P1 Nalar/UI/install | Lock dependensi + fresh resolver + Python minimum; E2E UI impor→review→ekspor penuh. |
-| Rilis | Commit/push, persetujuan akhir; arsip allowlist+manifest+testzip sudah dibangun. |
+| P9/rilis | Review independen snapshot final; commit/push; persetujuan akhir. |
+| Sumber nyata | Integrasi Rintis publik, crawling investigasi, izin/ketentuan. |
+| AI | Provider 9Router/DeepSeek/Ollama nyata, billing continuity, budget per provider. |
+| Tilik | Pemecahan penuh `tilik.py` menjadi paket; race multi-host/PostgreSQL. |
+| UI | E2E penuh impor→review→ekspor; proxy/HTTPS deployment. |
+| Infra | Dependency lock/fresh resolver, release workflow saat tag, heartbeat lintas host. |
+| ST-001–ST-008 | Expiry/scope izin, strict timeout, race lintas sesi, sisa residual di audit. |
 
 ## Rujukan
 
-- [Acceptance ST-001–ST-008 dan P1](AUDIT-IMPLEMENTASI.md), [hasil pengujian](HASIL-PENGUJIAN.md).
+- [Status fitur](docs/STATUS-FITUR.md), [acceptance ST-001–ST-008 dan P1](AUDIT-IMPLEMENTASI.md), [hasil pengujian](HASIL-PENGUJIAN.md).
+- [Rintis](docs/RINTIS.md), [Lacak](docs/LACAK.md), [Pantau](docs/PANTAU.md), [Operasi](docs/OPERASI.md), [9Router](docs/AI-9ROUTER.md).
 - [Temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md).
 - [Backup/restore](docs/BACKUP-RESTORE.md), [ledger koordinator](.agent/coordinator/COMPLETION.md).
 
-Tidak ada izin tersirat untuk target nyata atau AI eksternal. Simulasi/fixture tetap jalur validasi default; pengiriman laporan manual. Tugas dokumentasi tidak melakukan commit/push; integrasi rilis dikerjakan koordinator.
+Tidak ada izin tersirat untuk target nyata atau AI eksternal. Simulasi/fixture
+tetap jalur validasi default; pengiriman laporan manual.

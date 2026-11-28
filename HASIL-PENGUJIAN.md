@@ -1,22 +1,87 @@
 # Hasil Pengujian — SiberTrace v0.2
 
-Pembaruan **2026-11-29**. Eksekusi Tilik terisolasi: **672 passed in 40.17s** pada worktree bersih dari commit Tilik, sandbox offline, source read-only, lingkungan allowlist. Ini hasil nyata suite saat ini, bukan penjumlahan laporan agent. Review independen batch selesai; seluruh gate rilis belum selesai.
+Pembaruan **2026-11-29**. Semua angka di bawah berasal dari eksekusi nyata pada
+snapshot ini, bukan penjumlahan laporan agent. Review independen batch lama
+selesai; review independen snapshot Rintis/Lacak/Pantau/Operasi belum.
 
-Verifikasi tambahan:
-- Tilik: 30 tes layanan + 2 tes simulator + 3 tes HTTP; total suite 672 lulus. Cakupan: URL/normalisasi/kompetisi, SimHash, lintas anggota, laporan historis, bobot prioritas, klaim atomik dan dua sesi bersamaan, idempotensi, kirim ganda, status resmi tidak diketahui, API tidak berizin, impor resmi, penolakan baris tanpa status eksplisit, status resmi yang sudah diketahui tidak diturunkan, pemisahan simulasi, pencabutan persetujuan saat bukti berubah, cadangan yang tidak otomatis menyetujui review, kandidat sudah dilaporkan yang tidak bisa dikirim ulang, pembatalan kirim bila kandidat berubah di tengah transaksi, status resmi ditolak yang tidak masuk siap kirim, dan penolakan simulator menulis DB yang sudah ada.
-- Simulator Tilik offline `--n 120 --seed 7`: 162 URL diumpankan, 120 diterima, 42 ditolak Saring; verdict internal 80 unik + 40 kemiripan konten; 5 cadangan diambil; 35 kirim manual; 5 kirim ganda ditolak; 10 hasil resmi diimpor; 110 status resmi tetap belum diketahui; 1,63 s. Poin resmi tetap `None`.
-- Browser Chromium nyata, namespace jaringan offline: login cookie, delapan halaman tanpa pesan gagal, impor fixture lewat fetch browser, serta rendering payload HTML literal tanpa elemen/eksekusi PASS. Runner tersimpan `sibertrace/tests/run_browser_smoke.py` dan `browser_smoke.mjs`. Node24 WebSocket/CDP dipakai tanpa dependency browser tambahan. Ini smoke, belum E2E UI impor/review/ekspor lengkap. Chromium `--no-sandbox` hanya di dalam bwrap terisolasi; run browser tidak memakai cap address-space karena kebutuhan virtual memory Chromium.
-- Review independen menemukan double-charge AI, investigasi batal tidak final setelah recovery, dan downgrade laporan terkirim merusak ekspor. Seluruhnya direproduksi gagal sebelum fix, lalu suite lulus. Usage baru ditandai `prompt_version=v1-reserved`; usage legacy tetap diperhitungkan.
-- Versi package dan runtime konsisten `0.2.0`; regresi gagal sebelum perubahan metadata.
-- Budget: spawn empat proses, dua belas reservasi; tepat tiga reservasi 30 diterima pada cap100. Profil berbeda memiliki ledger berbeda. Ledger ikut backup/restore sebagai sidecar; bentrok target ditolak sebelum DB ditulis dan ledger korup ditolak tanpa membuat target.
-- Fencing kirim: expiry berubah setelah validasi direproduksi HTTP200 sebelum fix, kini409 tanpa perubahan kandidat/kirim.
-- Resource ledger: koneksi SQLite sebelumnya tetap terbuka setelah reservasi; regresi gagal sebelum `contextlib.closing`, kini lulus.
-- Packaging: regresi aset runtime gagal dahulu; wheel kini memuat frontend dan `alembic.ini`. Build offline dan smoke dari wheel tanpa bind source asli: migrasi/seed, health, HTML/JS PASS. Belum bukti pip resolver/install dependency bersih.
-- Benchmark ulang offline: TP11 FP0 TN10 FN0, precision/recall/F1=1.0, FPR/FNR=0; dedup1, rerun konsisten; 0.82s, RSS111.1MB, AI none. Batas dataset tuning tetap berlaku.
-- AI provider center: 20 fungsi tes / 34 item lulus offline. CRUD provider OpenAI-compatible dan DeepSeek, kunci terenkripsi Fernet terpisah dari DB, katalog mock saat egress tertutup, impor model idempoten, model aktif tanpa restart, status nonaktif dihormati, fallback deterministik, serta test koneksi/discovery 401/403/404/429/timeout teredaksi. Kunci tersimpan yang tidak terbaca menghasilkan `kunci_tidak_terbaca`, bukan 500. Provider nyata (9Router/DeepSeek) tidak diuji tanpa kredensial/izin.
-- Skala impor/API 100–100k kandidat (`python -m sibertrace.bench_scale`, proses terpisah per ukuran): impor 0,16/1,75/17,17/168,12 s; impor ulang 0,02/0,16/1,65/16,65 s; DB 0,50/1,64/11,53/112,78 MB; RSS peak 108,4/110,3/111,4/120,5 MB; `/api/kendali/summary` 9,6/10,3/20,4/121,6 ms; halaman kandidat 4,3/4,0/3,7/3,5 ms. Ringkasan Kendali diagregasi SQL; sebelum perbaikan 16.734 ms pada 100k.
+## Suite dan verifikasi lokal
+
+- **Suite penuh: 879 passed, 0 failed, 0 skipped, 48,442 s** (JUnit, Python
+  3.14.10 lokal). Per bandingan: sebelumnya 672 passed; penambahan mencakup
+  Rintis/Lacak/Pantau (4), Mata/Operasi (2), benchmark korelasi (1), routing AI,
+  Playground/bandingkan, fallback pipeline, dan perluasan matriks otorisasi.
+- **Browser Chromium headless: PASS** untuk login, **12 rute** (`/`, `/operasi`,
+  `/rintis`, `/lacak`, `/pantau`, `/jelajah`, `/sidik`, `/bukti`, `/lapor`,
+  `/tilik`, `/ai`, `/rekam`), alur provider AI mock, kunci Tilik, dan payload
+  HTML literal tanpa eksekusi. Chromium `--no-sandbox` hanya di lingkungan uji
+  terisolasi.
+- **Wheel:** `pip wheel . --no-deps` berhasil. Wheel memuat `frontend/`,
+  `sibertrace/alembic.ini`, fixture `domain_sources.json`, dan modul baru
+  Rintis/Lacak/Pantau/Mata/Operasi.
+- **Migrasi fresh:** `alembic upgrade head` mencapai
+  `0006_tilik_official_ref_unique`, **37 tabel**, termasuk 11 tabel baru
+  Rintis/Lacak/Pantau/Operasi.
+- **CI GitHub Actions:** status final dicatat setelah push. Job: pytest Python
+  3.11/3.13, browser smoke, wheel. Release workflow baru berjalan saat tag.
+
+## Benchmark dedupe dan korelasi
+
+`python -m sibertrace.bench_korelasi`, satu proses dan DB baru per ukuran;
+dedupe dan korelasi diukur terpisah. Dataset sintetis, bukan data nyata/SLA.
+
+| Kandidat | Seed | Dedupe | Korelasi | Pasangan | RSS peak | DB |
+|---|---|---|---|---|---|---|
+| 100 | 0,05 s | 0,015 s | 0,013 s | 54 | 86,1 MB | <0,01 MB |
+| 1.000 | 0,18 s | 0,029 s | 0,053 s | 180 | 93,9 MB | <0,01 MB |
+| 10.000 | 1,95 s | 0,302 s | 0,578 s | 1.800 | 155,0 MB | 8,38 MB |
+| 100.000 | 22,78 s | 3,461 s | 6,984 s | 18.000 | 776,8 MB | 81,43 MB |
+
+`check_duplicates()` memakai query SQL terindeks untuk URL persis,
+ternormalisasi, dan kunci kompetisi. Sidik konten disimpan setelah Sisir agar
+teks tidak dipindai berulang. Rust belum dipertimbangkan karena profiling belum
+menunjukkan dedupe sebagai bottleneck utama; korelasi dan seed masih lebih
+besar.
+
+## Benchmark lain
+
+- Klasifikasi offline: TP11 FP0 TN10 FN0, precision/recall/F1 1.0, FPR/FNR 0;
+  dedup 1; rerun konsisten; 0,82 s, RSS 111,1 MB, AI `none`. Fixture pernah
+  dituning, bukan holdout independen.
+- Skala impor/API 100–100k (`python -m sibertrace.bench_scale`, run
+  2026-11-28): impor 0,16/1,75/17,17/168,12 s; impor ulang
+  0,02/0,16/1,65/16,65 s; DB 0,50/1,64/11,53/112,78 MB; RSS peak
+  108,4/110,3/111,4/120,5 MB; `/api/kendali/summary`
+  9,6/10,3/20,4/121,6 ms; halaman kandidat 4,3/4,0/3,7/3,5 ms.
 - Startup dingin/panas (3 run, median): 1,62 s/118,0 MB dan 0,78 s/114,3 MB.
-- CI GitHub Actions terverifikasi hijau 2026-11-28 (run `46165853975`): test 3.11/3.13, browser smoke, dan wheel lulus. Release workflow baru teruji saat tag; install bersih dan dependency lock tetap residual.
+- Simulator Tilik offline `--n 120 --seed 7`: 162 URL diumpankan, 120 diterima,
+  42 ditolak Saring; 80 unik + 40 kemiripan konten; 5 cadangan; 35 kirim
+  manual; 5 kirim ganda ditolak; 10 hasil resmi diimpor; 110 status resmi tetap
+  belum diketahui; 1,63 s. Poin resmi tetap `None`.
+
+## Fitur baru
+
+- **Rintis:** adapter fixture menghasilkan domain baru + provenance; duplikat
+  dicatat, bukan dihapus; path di luar izin ditolak; `public_mirror` terkunci
+  tanpa izin/lisensi. Operasi memakai cursor absolut agar siklus tidak
+  mengulang seluruh sumber.
+- **Lacak:** korelasi blokir resmi → kandidat baru memakai SimHash/LSH, varian
+  judul, host, registrant, dan bukti. Skor relationship/risk/evidence dipisah;
+  graph Jaring hanya menampilkan relasi yang lolos ambang; review manusia
+  dicatat.
+- **Pantau:** kasus/watchlist/riwayat/status blokir/notifikasi/pause/resume/
+  arsip/audit. Pemeriksaan dipicu eksplisit atau siklus Operasi; tidak ada
+  scheduler latar mandiri. Mode nyata tanpa izin dicatat `terkunci`.
+- **Mata:** analisis snapshot HTML lokal (judul, heading, gambar/alt, palet,
+  SimHash visual), idempoten. OCR piksel tetap terkunci.
+- **Operasi:** satu bank kandidat, siklus Rintis→Impor→Saring/Sisir/Nalar/
+  Jejak/Bukti→Mata→Lacak/Jaring→Pantau. Tahap `sidik_tilik_lapor` hanya
+  menghitung kesiapan; tidak menyetujui, mengirim, atau membuat laporan.
+- **Pusat AI:** 33 tes terkumpul; mock/offline lulus. Routing 4 tugas dengan
+  primary/fallback, health, katalog mock, impor model, Playground, bandingkan,
+  dan estimasi biaya katalog. Provider nyata 9Router/DeepSeek/Ollama belum
+  diuji; budget per provider disimpan tetapi belum menjadi penegak terpisah.
+- **Tilik:** 30 tes + 2 simulator + 3 HTTP. Optimasi dedupe dan sidik konten
+  tidak mengubah status resmi/aturan persetujuan.
 
 ## Bukti sebelum/sesudah
 
@@ -28,29 +93,28 @@ Verifikasi tambahan:
 | Dekompresi/deadline/breaker | Lima regresi awal dan empat rasio invalid gagal sebelum fix | [RV-003](.agent/reviews/RV-003.md), [tes jaringan](sibertrace/tests/test_network_limits.py), [tes breaker](sibertrace/tests/test_network_breaker.py). Deadline kooperatif, bukan hard wall-clock; breaker SQLite lintas proses. |
 | Mode/izin | Sepuluh regresi gagal; kill switch true sudah lulus | [RV-004](.agent/reviews/RV-004.md), [tes mode](sibertrace/tests/test_mode_lock.py). Expiry/scope izin masih terbuka. |
 | Impor/parser | Konflik IntegrityError injected dan malformed input direproduksi | [RV-005](.agent/reviews/RV-005.md), tes pipeline, [sources](sibertrace/tests/test_sources.py), [API](sibertrace/tests/test_api.py). Bukan writer simultan. |
-| Simulasi AI | Dua kasus konstruksi provider jaringan gagal sebelum guard | [Koordinator](.agent/coordinator/COMPLETION.md), `test_simulation_never_constructs_network_ai_provider` dalam tes pipeline. Guard sebelum konstruksi terverifikasi pada skenario ini. |
-| Kutipan AI | Kosong, palsu dan prefix80+suffix palsu gagal sebelum fix | Koordinator, [tes evidence AI](sibertrace/tests/test_ai_evidence.py). Kutipan utuh dan confidence valid kini diperlukan. |
+| Simulasi AI | Dua kasus konstruksi provider jaringan gagal sebelum guard | [Koordinator](.agent/coordinator/COMPLETION.md), `test_simulation_never_constructs_network_ai_provider`. Guard sebelum konstruksi terverifikasi pada skenario ini. |
+| Kutipan AI | Kosong, palsu dan prefix80+suffix palsu gagal sebelum fix | [tes evidence AI](sibertrace/tests/test_ai_evidence.py). Kutipan utuh dan confidence valid kini diperlukan. |
 | Lifecycle laporan/bukti | Kandidat/status/profil/bukti invalid ditolak; anti-reopen, anti-downgrade sent | [Tes report controls](sibertrace/tests/test_report_controls.py): approval, claim, profil, ekspor/status, send fencing. Race lintas sesi penutupan belum diuji. |
 | CSRF/reviewer fencing | Origin canonical dan transisi reviewer bersyarat | [Tes security](sibertrace/tests/test_security_controls.py), [review fencing](sibertrace/tests/test_review_fencing.py). Proxy deployment belum diuji. |
-| Budget/provider AI | Reservasi thread+spawn, ledger per profil, double-charge fix | [Tes budget](sibertrace/tests/test_ai_budget.py), [provider](sibertrace/tests/test_ai_providers.py). Provider eksternal tidak diuji; continuity restore belum. |
+| Budget/provider AI | Reservasi thread+spawn, ledger per profil, double-charge fix | [Tes budget](sibertrace/tests/test_ai_budget.py), [provider](sibertrace/tests/test_ai_providers.py), [provider center](sibertrace/tests/test_ai_provider_center.py). Provider eksternal tidak diuji; continuity restore belum. |
 | Heartbeat job | Job hidup tidak direbut; job basi requeue | Tes pipeline heartbeat live/stale dan claim multiproses. Heartbeat lintas host belum. |
 
-RV-001 sampai RV-005 adalah review statis; angka suite historis di sana merupakan snapshot koordinator masing-masing. Keberadaan file tes bukan bukti seluruh tes terbaru dijalankan.
-
-## Benchmark dan lingkungan
-
-- [bench.py](sibertrace/bench.py), [tes benchmark](sibertrace/tests/test_benchmark.py), [PERFORMA](docs/PERFORMA.md) memakai fixture sintetis. Dataset/aturan telah dituning; bukan pristine dataset atau holdout independen.
-- Angka lama precision 0.917, recall 1.000, 0.78 s dan 108.4 MB bukan hasil final audit ini. Run final: TP11 FP0 TN10 FN0, P/R/F1 1.0, FPR/FNR 0, dedup 1, 0.82 s, RSS 111.1 MB, AI none.
-- Target nyata, crawling, AI eksternal Ollama/DeepSeek/Netra dan submit resmi sengaja tidak diuji. Fixture/mock tidak membuktikan keamanan layanan eksternal atau akurasi dunia nyata.
-- TestClient/tes fungsi bukan E2E browser. Browser smoke Chromium (login, delapan halaman, impor fixture, DOM literal) PASS; E2E UI review/ekspor penuh belum.
+RV-001 sampai RV-005 adalah review statis pada snapshot historis. Keberadaan
+file tes bukan bukti seluruh tes terbaru dijalankan tanpa hasil suite di atas.
 
 ## Residual rilis yang masih terbuka
 
-1. Strict timeout blocking; breaker lintas host/NFS dan reset operasional.
-2. Heartbeat lintas host/NFS (saat ini mtime lokal).
-3. E2E UI penuh impor→review→ekspor.
-4. Dependency lock registry, fresh pip resolver, Python minimum dan upgrade drift.
-5. Continuity billing ledger AI pada provider nyata (file ledger sudah ikut backup/restore).
-6. Commit/push dan persetujuan rilis akhir.
+1. Review independen snapshot final dan pencatatan temuannya.
+2. Sumber publik Rintis, crawling nyata, provider AI 9Router/DeepSeek/Ollama,
+   OCR, dan Netra tetap terkunci/belum diuji.
+3. Budget per provider belum ditegakkan terpisah dari anggaran global.
+4. Pemecahan penuh `tilik.py` menjadi paket belum dilakukan.
+5. E2E UI penuh impor→review→ekspor; browser smoke belum E2E penuh.
+6. Strict timeout blocking; breaker/heartbeat lintas host/NFS.
+7. Dependency lock registry, fresh pip resolver, dan release workflow saat tag.
+8. Commit/push dan persetujuan rilis akhir.
 
-Tes hijau tidak menutup acceptance yang belum diimplementasi. Lihat [audit](AUDIT-IMPLEMENTASI.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md).
+Tes hijau tidak menutup acceptance yang sengaja terkunci. Lihat
+[status fitur](docs/STATUS-FITUR.md), [audit](AUDIT-IMPLEMENTASI.md),
+[temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md).
