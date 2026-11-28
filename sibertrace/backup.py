@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +22,49 @@ def _copy_sqlite(src: Path, dst: Path) -> None:
     with sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True) as s:
         with sqlite3.connect(str(dst)) as d:
             s.backup(d)
+
+
+def _fsync_file(path: Path) -> None:
+    with path.open("rb+") as fh:
+        os.fsync(fh.fileno())
+
+
+def _fsync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _partial(final: Path) -> Path:
+    """Temp unik di direktori yang sama agar publish bisa atomik via hard link."""
+    fd, name = tempfile.mkstemp(prefix=final.name + ".",
+                                suffix=".partial", dir=final.parent)
+    os.close(fd)
+    return Path(name)
+
+
+def _stage(src: Path, final: Path) -> Path:
+    temp = _partial(final)
+    try:
+        _copy_sqlite(src, temp)
+        _fsync_file(temp)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    return temp
+
+
+def _publish(temp: Path, final: Path) -> None:
+    """Link tanpa menimpa; crash sebelum link meninggalkan target tidak ada."""
+    try:
+        os.link(temp, final)
+    except FileExistsError as exc:
+        raise FileExistsError(f"target sudah ada: {final}") from exc
+    finally:
+        temp.unlink(missing_ok=True)
+    _fsync_dir(final.parent)
 
 
 def backup_db(settings: Settings | None = None, target: str | None = None) -> Path:
@@ -42,20 +86,35 @@ def backup_db(settings: Settings | None = None, target: str | None = None) -> Pa
         raise FileExistsError(f"target backup sudah ada: {out}")
     if ledger.exists() and os.path.lexists(sidecar):
         raise FileExistsError(f"target ledger sudah ada: {sidecar}")
-    with out.open("xb"):
-        pass
-    _copy_sqlite(src, out)
-    if ledger.exists():
-        with sidecar.open("xb"):
-            pass
-        _copy_sqlite(ledger, sidecar)
-        side_check = verify_db(sidecar)
-        if not side_check["ok"]:
-            raise ValueError(f"ledger AI tidak valid: {side_check['errors']}")
-    check = verify_db(out)
-    if not check["ok"]:
-        raise ValueError(f"backup tidak valid: {check['errors']}")
-    return out
+    # Stage outside the final names; only verified files are published.
+    # If the process dies before publish, the final path never exists.
+    staged_db = staged_side = None
+    published: list[Path] = []
+    try:
+        staged_db = _stage(src, out)
+        check = verify_db(staged_db)
+        if not check["ok"]:
+            raise ValueError(f"backup tidak valid: {check['errors']}")
+        if ledger.exists():
+            staged_side = _stage(ledger, sidecar)
+            side_check = verify_db(staged_side)
+            if not side_check["ok"]:
+                raise ValueError(f"ledger AI tidak valid: {side_check['errors']}")
+            # Publish ledger first: a DB backup never appears without its sidecar.
+            _publish(staged_side, sidecar)
+            staged_side = None
+            published.append(sidecar)
+        _publish(staged_db, out)
+        staged_db = None
+        published.append(out)
+        return out
+    except BaseException:
+        for temp in (staged_db, staged_side):
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+        for final in published:
+            final.unlink(missing_ok=True)
+        raise
 
 
 def verify_db(path: str | Path) -> dict:
@@ -98,17 +157,30 @@ def restore_db(backup: str | Path, settings: Settings | None = None,
         raise FileExistsError(f"target DB sudah ada: {dst}")
     if os.path.lexists(dst_ledger):
         raise FileExistsError(f"target ledger sudah ada: {dst_ledger}")
-    with dst.open("xb"):
-        pass
-    _copy_sqlite(src, dst)
-    if src_ledger.exists():
-        with dst_ledger.open("xb"):
-            pass
-        _copy_sqlite(src_ledger, dst_ledger)
-        side_check = verify_db(dst_ledger)
-        if not side_check["ok"]:
-            raise ValueError(f"ledger AI tidak valid: {side_check['errors']}")
-    return dst
+    staged_db = staged_side = None
+    published: list[Path] = []
+    try:
+        staged_db = _stage(src, dst)
+        if src_ledger.exists():
+            staged_side = _stage(src_ledger, dst_ledger)
+            side_check = verify_db(staged_side)
+            if not side_check["ok"]:
+                raise ValueError(f"ledger AI tidak valid: {side_check['errors']}")
+            # Ledger first, same ordering as backup.
+            _publish(staged_side, dst_ledger)
+            staged_side = None
+            published.append(dst_ledger)
+        _publish(staged_db, dst)
+        staged_db = None
+        published.append(dst)
+        return dst
+    except BaseException:
+        for temp in (staged_db, staged_side):
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+        for final in published:
+            final.unlink(missing_ok=True)
+        raise
 
 
 def main() -> int:

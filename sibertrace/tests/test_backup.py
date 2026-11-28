@@ -49,6 +49,56 @@ def test_backup_restore_roundtrip(tmp_path):
         assert db.execute("SELECT value FROM sample").fetchone() == ("fixture",)
 
 
+def test_backup_copy_failure_leaves_no_target_or_partial(tmp_path, monkeypatch):
+    settings = source(tmp_path)
+    target = tmp_path / "failed.db"
+
+    def boom(*args, **kwargs):
+        raise OSError("disk penuh")
+
+    monkeypatch.setattr("sibertrace.backup._copy_sqlite", boom)
+    with pytest.raises(OSError, match="disk penuh"):
+        backup_db(settings, str(target))
+    assert not target.exists()
+    assert not list(tmp_path.glob("*.partial"))
+
+
+def test_restore_copy_failure_leaves_no_target_or_partial(tmp_path, monkeypatch):
+    settings = source(tmp_path)
+    backup = backup_db(settings)
+    target = tmp_path / "failed-restore.db"
+
+    def boom(*args, **kwargs):
+        raise OSError("disk penuh")
+
+    monkeypatch.setattr("sibertrace.backup._copy_sqlite", boom)
+    with pytest.raises(OSError, match="disk penuh"):
+        restore_db(backup, settings, str(target))
+    assert not target.exists()
+    assert not target.with_suffix(".ai-budget.sqlite3").exists()
+    assert not list(tmp_path.glob("*.partial"))
+
+
+def test_backup_publish_failure_rolls_back_published_sidecar(tmp_path, monkeypatch):
+    settings = source(tmp_path)
+    _write_ledger(settings)
+    target = tmp_path / "publish-fails.db"
+    from sibertrace import backup as modul
+    asli = modul._publish
+
+    def gagal(temp, final):
+        if final == target:
+            raise OSError("crash sebelum DB")
+        asli(temp, final)
+
+    monkeypatch.setattr(modul, "_publish", gagal)
+    with pytest.raises(OSError, match="crash"):
+        backup_db(settings, str(target))
+    assert not target.exists()
+    assert not target.with_suffix(".ai-budget.sqlite3").exists()
+    assert not list(tmp_path.glob("*.partial"))
+
+
 def test_backup_same_path_rejected(tmp_path):
     settings = source(tmp_path)
     with pytest.raises(FileExistsError):
