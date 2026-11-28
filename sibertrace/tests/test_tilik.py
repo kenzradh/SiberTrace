@@ -412,7 +412,7 @@ def test_api_resmi_memaksa_url_dan_sumber(env, monkeypatch):
         dipanggil["url"] = url
         return Respons()
 
-    monkeypatch.setattr("sibertrace.ssrf.fetch_guarded", fake_fetch)
+    monkeypatch.setattr("sibertrace.ssrf.fetch_isolated", fake_fetch)
     hasil = tilik_official.check_api(
         db, SimpleNamespace(profile="kompetisi"), rec, users[1].id)
     db.commit()

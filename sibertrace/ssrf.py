@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 
 _CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
 _ZERO = ipaddress.IPv4Network("0.0.0.0/8")
+SPAWN_MARGIN_S = 1.0  # batas keras child = deadline total + margin spawn/import
 
 
 class NetworkBlocked(ValueError):
@@ -272,6 +273,17 @@ def fetch_guarded(url: str, max_bytes: int = 512_256, timeout_s: float = 10.0,
     raise NetworkBlocked("melebihi batas redirect")
 
 
+def _run_isolated(payload: str, limit: float,
+                  command: list[str] | None = None) -> subprocess.CompletedProcess:
+    """Jalankan child dengan batas keras; TimeoutExpired membunuh proses."""
+    cmd = command or [sys.executable, "-m", "sibertrace.ssrf_cli"]
+    try:
+        return subprocess.run(cmd, input=payload, capture_output=True, text=True,
+                              timeout=limit, check=False)
+    except subprocess.TimeoutExpired as e:
+        raise NetworkBlocked("proses pemeriksaan jaringan melebihi batas waktu") from e
+
+
 def fetch_isolated(url: str, max_bytes: int, timeout_s: float, max_redirects: int,
                    max_total_seconds: float | None = None,
                    max_decompress_ratio: float = 20.0) -> FetchResult:
@@ -281,13 +293,8 @@ def fetch_isolated(url: str, max_bytes: int, timeout_s: float, max_redirects: in
         "max_redirects": max_redirects, "max_total_seconds": max_total_seconds,
         "max_decompress_ratio": max_decompress_ratio,
     })
-    limit = (max_total_seconds or timeout_s * (max_redirects + 1)) + 5
-    try:
-        proc = subprocess.run([sys.executable, "-m", "sibertrace.ssrf_cli"],
-                              input=payload, capture_output=True, text=True,
-                              timeout=limit, check=False)
-    except subprocess.TimeoutExpired as e:
-        raise NetworkBlocked("proses pemeriksaan jaringan melebihi batas waktu") from e
+    total = max_total_seconds or timeout_s * (max_redirects + 1)
+    proc = _run_isolated(payload, total + SPAWN_MARGIN_S)
     if proc.returncode != 0:
         msg = (proc.stderr or "").strip().splitlines()
         raise NetworkBlocked(msg[-1] if msg else "pemeriksaan jaringan gagal")

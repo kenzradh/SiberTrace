@@ -90,20 +90,14 @@ def run_sisir(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
     else:
         if not mode_lock.network_allowed(db, settings.profile):
             raise StageError("akses jaringan tidak diizinkan (izin/kill switch)")
-        from .ssrf import NetworkBlocked, fetch_guarded, fetch_isolated
+        from .ssrf import NetworkBlocked, fetch_isolated
         breaker = settings.network_breaker
         try:
             breaker.check()
-            if settings.network_isolation:
-                res = fetch_isolated(cand.url_normatif, settings.max_response_bytes,
-                                     settings.timeout_s, settings.max_redirects,
-                                     settings.max_total_seconds,
-                                     settings.max_decompress_ratio)
-            else:
-                res = fetch_guarded(cand.url_normatif, settings.max_response_bytes,
-                                    settings.timeout_s, settings.max_redirects,
-                                    max_total_seconds=settings.max_total_seconds,
-                                     max_decompress_ratio=settings.max_decompress_ratio)
+            res = fetch_isolated(cand.url_normatif, settings.max_response_bytes,
+                                 settings.timeout_s, settings.max_redirects,
+                                 settings.max_total_seconds,
+                                 settings.max_decompress_ratio)
             if res.status >= 500:
                 breaker.failure()
             else:

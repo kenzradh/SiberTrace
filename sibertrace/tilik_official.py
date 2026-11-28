@@ -241,12 +241,12 @@ def check_api(db: Session, settings, rec: TilikRecord,
     else:
         sep = "&" if "?" in url else "?"
         url = f"{url}{sep}url={quote(cand.url_normatif, safe='')}"
-    from .ssrf import NetworkBlocked, fetch_guarded
+    from .ssrf import NetworkBlocked, fetch_isolated
     try:
-        res = fetch_guarded(url, max_bytes=256 * 1024,
-                            timeout_s=float(cfg.get("timeout_s", 10)),
-                            max_redirects=1,
-                            max_total_seconds=float(cfg.get("timeout_s", 10)) + 5)
+        res = fetch_isolated(url, max_bytes=256 * 1024,
+                             timeout_s=float(cfg.get("timeout_s", 10)),
+                             max_redirects=1,
+                             max_total_seconds=float(cfg.get("timeout_s", 10)) + 5)
     except NetworkBlocked as exc:
         raise tilik.TilikNotAvailable(f"pemeriksaan resmi gagal: {exc}") from exc
     if res.status != 200:
