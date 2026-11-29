@@ -17,9 +17,10 @@ Default simulasi; jaringan investigasi dan AI aplikasi tetap nonaktif.
 | RV-001 | Agent 02 | Review diff backup dan F-1/F-2 sebelum integrasi | Completed |
 | IN-001 | Agent 01 | Review temuan, tes gabungan, dokumentasi, push | Pending |
 | RV-007-01 | Agent 01 | ST-009..ST-011: official-block semantics, evidence integrity, operation failure state | Review Required |
-| RV-007-02 | Agent 03 | Independent review/reproduction of RV-007-01 after handoff | PASS — source review (follow-up findings closed) |
-| RV-007-03 | Agent 02 | Inventory/profile benchmark and Rust preparation only; no production edits | Assigned — confirmation pending |
-| RV-007-04 | Agent 04 | Inventory scheduler and propose Go IPC contract; isolated prototype only | Assigned — confirmation pending |
+| RV-007-02 | Agent 03 | Independent review/reproduction of RV-007-01 after handoff | PASS, source review (follow-up findings closed) |
+| RV-007-03 | Agent 02 | Inventory/profile benchmark and Rust preparation only; no production edits | Assigned, confirmation pending |
+| RV-007-04 | Agent 04 | Inventory scheduler and propose Go IPC contract; isolated prototype only | Assigned, confirmation pending |
+| PERF-001 | Agent 02 | Harness fase seed/dedupe/korelasi, metrik resource, equivalence, lock | Review Required |
 
 Status sah: Pending, Assigned, In Progress, Blocked, Review Required, Testing, Verified, Completed, Rejected.
 

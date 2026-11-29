@@ -9,3 +9,7 @@
 - Maksimal dua delegasi pada putaran ini, timeout 600 detik per proses; tanpa retry otomatis. Tarif model tidak dipublikasikan katalog: biaya USD tidak dapat dijamin; konteks dibatasi ke file relevan.
 - Tidak ada rahasia, kredensial atau bukti sensitif dalam komunikasi; tidak mengaktifkan jaringan investigasi, crawling, submit atau provider AI aplikasi.
 - SP-001 berhenti pada timeout 600 detik (exit 124). Hasil parsial `.agent/specialist/FINDINGS.md` ada di worktree spesialis, belum diintegrasikan atau dianggap terverifikasi. Tidak retry otomatis.
+- PERF-001 memakai `legacy` sebagai pembanding historis; `seed_batch`, `dedupe`, dan `correlation` berjalan sebagai child process terpisah. Fase compute memakai SQLite backup dari seed agar dataset identik.
+- PERF-001 memakai bounded ORM seed (`BATCH=1_000`), signature dataset, query count, RSS/PSS, Python allocations, CPU/wall time, `/proc/<pid>/io`, dan output equivalence. `native_alloc_bytes` tetap `null` tanpa allocator instrumentation.
+- PERF-001 parent benchmark memegang non-blocking `flock` di `/tmp/opencode/sibertrace-benchmark.lock`; benchmark menolak overlap. Benchmark 1.000+ ditahan saat suite Agent 01 aktif.
+- PERF-001 remediation: legacy record insert restored to one `db.add_all(records)` after ID assignment; unavailable RSS/PSS/disk I/O report `null`; sampling interval configurable; full-output digest and persist query buckets covered by lightweight tests. No heavy run performed.
