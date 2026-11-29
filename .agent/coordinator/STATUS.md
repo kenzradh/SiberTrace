@@ -10,7 +10,7 @@ Updated: 2026-11-29; reconciled against checkout `c2467f94b73911eeadc0bf2e4c74f5
 - Migration tests cover a fresh upgrade, single head, partial-schema reconciliation and explicit 0006→0007→0008 preservation of historical rows, official blocking status and legacy heartbeat.
 
 ## Evidence state
-- Full isolated suite on committed source SHA `9eb76033532af9714b690a776de6bf84f40ee533`: **970 passed, 0 failures/errors/skips, 115.68 s**; exit `0`; JUnit has `tests=970`, `errors=0`, `failures=0`, `skipped=0`. Artifacts: `/home/rooft26/.local/state/sibertrace/runs/prime.x7jdnxKi`, including `source.sha`, `source.sha256`, `results.xml`, `stdout`, `stderr`, `test.command`, `inputs.sha256`, `SHA256SUMS` (self-verified).
+- Full isolated suite on final docs commit SHA `d4feb08630eda716af3009e6d8c2372c5ff74954`: **970 passed, 0 failures/errors/skips, 115.02 s**; exit `0`; JUnit has `tests=970`, `errors=0`, `failures=0`, `skipped=0`. Artifacts: `/home/rooft26/.local/state/sibertrace/runs/prime.ECCJuYmj`, including `source.sha`, `source.sha256`, `results.xml`, `stdout`, `stderr`, `test.command`, `inputs.sha256`, `SHA256SUMS` (self-verified).
 - Whole-metadata parity check against migrated head: `PASS tables=36` for columns, model indexes and unique constraints. Helper: `/tmp/opencode/prime-schema-check.py`; executed read-only, offline, under shared lock.
 - Earlier 937/967-test runs and agent reviews remain bound only to their original SHAs.
 - Browser E2E peak evidence: `/tmp/opencode/prime-browser-peak.kcqQzeI4`; standalone smoke passed, measured peak 16 processes/144 threads. Browser remains serialized; 2 GiB `RLIMIT_AS` is not applied to Chromium.
