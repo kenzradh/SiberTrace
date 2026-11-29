@@ -225,7 +225,7 @@ def test_lacak_review_direset_saat_bukti_berubah_dan_relasi_usang(env):
         blocked, _ = _add_candidate(
             db, "lacak-review-asli.com", text=text, title_hash="judul-review",
             fingerprint=tilik.content_fingerprint(text))
-        baru, rec = _add_candidate(
+        baru, _ = _add_candidate(
             db, "lacak-review-baru.id", text=text, title_hash="judul-review",
             fingerprint=tilik.content_fingerprint(text))
         db.add(TilikOfficialCheck(candidate_id=blocked.id, url=blocked.url_asli,
@@ -240,9 +240,9 @@ def test_lacak_review_direset_saat_bukti_berubah_dan_relasi_usang(env):
             lacak.LacakRelation.blocked_candidate_id == blocked.id))
         assert rel is not None
         rel.review_status = "dikonfirmasi"
+        # Hanya judul yang berubah; sinyal konten tetap ada sehingga relasi
+        # masih dihasilkan, tetapi buktinya berubah dan review harus direset.
         baru.title_hash = ""
-        rec.content_fingerprint = ""
-        db.execute(delete(ScanResult).where(ScanResult.candidate_id == baru.id))
         db.commit()
 
         lacak.analyze(db, persist=True)
@@ -621,6 +621,18 @@ def test_lacak_relasi_hilang_menjadi_usang(env):
         assert db.scalars(select(AuditLog).where(
             AuditLog.modul == "lacak",
             AuditLog.aksi == "relasi_usang")).all()
+        jumlah_audit = len(db.scalars(select(AuditLog).where(
+            AuditLog.modul == "lacak",
+            AuditLog.aksi == "relasi_usang")).all())
+        usang_at = rel.updated_at
+        # Analisis penuh berikutnya tidak boleh menulis audit/updated_at lagi
+        # untuk relasi yang sudah kanonik usang.
+        lacak.analyze(db, persist=True)
+        db.refresh(rel)
+        assert rel.updated_at == usang_at
+        assert len(db.scalars(select(AuditLog).where(
+            AuditLog.modul == "lacak",
+            AuditLog.aksi == "relasi_usang")).all()) == jumlah_audit
 
 def test_rintis_gagal_setelah_terima_tidak_menyimpan_id_hantu(env, monkeypatch):
     settings, app, _ = env

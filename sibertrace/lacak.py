@@ -367,6 +367,12 @@ def _stale_relations(db: Session, produced: set[tuple[int, int]],
     for rel in db.scalars(query).all():
         if (rel.candidate_id, rel.blocked_candidate_id) in produced:
             continue
+        if (rel.verdict == "tidak_terkait" and rel.signals == "[]"
+                and rel.signal_groups == 0
+                and rel.review_status == "belum_direview"):
+            # Sudah kanonik; mengulang audit tiap analisis penuh hanya
+            # menumbuhkan audit_log tanpa bukti baru.
+            continue
         stale.append(rel)
     if not stale:
         return 0
