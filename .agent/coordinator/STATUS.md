@@ -14,7 +14,7 @@ Updated: 2026-11-29; reconciled against checkout `c2467f94b73911eeadc0bf2e4c74f5
 - Whole-metadata parity check against migrated head: `PASS tables=36` for columns, model indexes and unique constraints. Helper: `/tmp/opencode/prime-schema-check.py`; executed read-only, offline, under shared lock.
 - Earlier 937/967-test runs and agent reviews remain bound only to their original SHAs.
 - Browser E2E peak evidence: `/tmp/opencode/prime-browser-peak.kcqQzeI4`; standalone smoke passed, measured peak 16 processes/144 threads. Browser remains serialized; 2 GiB `RLIMIT_AS` is not applied to Chromium.
-- Go NADI prototype is untracked under `engines/nadi`; Go 1.27.4 private-toolchain vet/build/test/race evidence is under `/tmp/opencode/nadi-validation-20261129T144535`, bound to base source SHA `4c0ee3b`; no commit yet. Rust compiler/Cargo/PyO3/Maturin/cache absent from local inventory; retain Python fallback and profile before considering external toolchain installation.
+- Go NADI standalone prototype committed as `a41dcff`; no production wiring. Fresh validation used Go 1.27.4, offline module settings, `GOMAXPROCS=2`, `-p=1`, shared lock; raw logs and checksums at `/tmp/opencode/prime-nadi.5oD86H7o`. Benchmarks are prototype microbenchmarks only. Rust compiler/Cargo/PyO3/Maturin/cache absent; retain Python fallback and profile before considering external toolchain installation.
 - Owner authorized all remaining local roadmap work; no push, main merge, public release, external providers, paid APIs, or live-target scanning without separate approval. Self-review is not independent audit.
 
 See `HANDOFF.md`, `BLOCKERS.md`, `TASKS.md` for current execution and remaining evidence.
