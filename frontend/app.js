@@ -3,11 +3,34 @@
 
 const API = "/api";
 let currentUser = null;
+let activeRequestController = null;
+let renderSequence = 0;
+let kendaliTimer = null;
+
+function stopKendaliPolling() {
+  if (kendaliTimer !== null) clearInterval(kendaliTimer);
+  kendaliTimer = null;
+}
+
+function syncKendaliPolling() {
+  if (document.visibilityState !== "visible" || route() !== "/" || !currentUser) {
+    stopKendaliPolling();
+    return;
+  }
+  if (kendaliTimer === null) {
+    kendaliTimer = setInterval(() => {
+      if (document.visibilityState === "visible" && route() === "/" && currentUser) render();
+      else syncKendaliPolling();
+    }, 30000);
+  }
+}
 
 async function api(path, opts = {}) {
+  const method = (opts.method || "GET").toUpperCase();
   const r = await fetch(API + path, {
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+    ...(method === "GET" && activeRequestController ? { signal: activeRequestController.signal } : {}),
     ...opts,
   });
   if (r.status === 401 && path !== "/auth/login") {
@@ -52,8 +75,9 @@ function table(headers, rows, empty = "Belum ada data") {
   const tbody = el("tbody");
   for (const row of rows) tbody.append(el("tr", null, ...row.map((c) => el("td", null, c))));
   if (!rows.length) tbody.append(el("tr", null, el("td", { colspan: String(headers.length), class: "muted" }, empty)));
-  const thead = el("thead", null, el("tr", null, ...headers.map((h) => el("th", null, h))));
-  return el("div", { class: "table-wrap" }, el("table", null, thead, tbody));
+  const thead = el("thead", null, el("tr", null, ...headers.map((h) => el("th", { scope: "col" }, h))));
+  return el("div", { class: "table-wrap", role: "region", tabindex: "0",
+    "aria-label": "Tabel: " + headers.join(", ") }, el("table", null, thead, tbody));
 }
 
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString("id-ID") : "—");
@@ -111,11 +135,18 @@ function loginCard() {
     err);
 }
 
+// Route pages live in pages-ops.js. This page renderer shares its helpers through
+// the classic-script global scope and owns authentication, navigation, and focus.
 async function render() {
+  const renderId = ++renderSequence;
+  if (activeRequestController) activeRequestController.abort();
+  activeRequestController = new AbortController();
   const app = document.getElementById("app");
   const nav = document.getElementById("nav");
   const authSlot = document.getElementById("auth-slot");
   if (!currentUser) {
+    stopKendaliPolling();
+    app.setAttribute("aria-busy", "false");
     nav.classList.add("hidden");
     authSlot.replaceChildren();
     app.replaceChildren(loginCard());
@@ -130,16 +161,34 @@ async function render() {
       currentUser = null; render();
     } }, "Keluar"));
   const path = route();
-  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.p === path));
-  app.replaceChildren(el("div", { class: "card" }, el("h2", null, "Memuat…")));
+  syncKendaliPolling();
+  document.querySelectorAll("#nav a").forEach((a) => {
+    const active = a.dataset.p === path;
+    a.classList.toggle("active", active);
+    if (active) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  app.setAttribute("aria-busy", "true");
+  app.replaceChildren(el("div", { class: "card", role: "status" }, el("h2", null, "Memuat…")));
   const pages = { "/": pageKendali, "/jelajah": pageJelajah, "/sidik": pageSidik,
                   "/bukti": pageBukti, "/lapor": pageLapor, "/rekam": pageRekam,
                   "/tilik": pageTilik, "/ai": pageAI, "/operasi": pageOperasi,
                   "/rintis": pageRintis, "/lacak": pageLacak, "/pantau": pagePantau };
   try {
-    await (pages[path] || pageKendali)(app);
+    const pageRoot = document.createElement("div");
+    await (pages[path] || pageKendali)(pageRoot);
+    if (renderId !== renderSequence) return;
+    app.replaceChildren(...pageRoot.childNodes);
+    app.setAttribute("aria-busy", "false");
+    const heading = app.querySelector("h1");
+    if (heading) {
+      heading.setAttribute("tabindex", "-1");
+      heading.focus();
+    }
   } catch (e) {
-    app.replaceChildren(el("div", { class: "card" }, el("p", { class: "err" }, "Gagal memuat: " + e.message)));
+    if (renderId !== renderSequence || e.name === "AbortError") return;
+    app.setAttribute("aria-busy", "false");
+    app.replaceChildren(el("div", { class: "card" }, el("p", { class: "err", role: "alert" }, "Gagal memuat: " + e.message)));
   }
 }
 
@@ -1014,7 +1063,11 @@ async function init() {
   } catch (_e) { currentUser = null; }
   await render();
   window.addEventListener("hashchange", render);
-  setInterval(() => { if (currentUser && route() === "/") render(); }, 30000);
+  document.addEventListener("visibilitychange", syncKendaliPolling);
+  window.addEventListener("pagehide", () => {
+    if (activeRequestController) activeRequestController.abort();
+    stopKendaliPolling();
+  });
 }
 
 init();

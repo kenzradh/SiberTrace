@@ -7,7 +7,7 @@ function svgNode(tag, attrs) {
 
 async function pageRintis(app) {
   const status = el("p", { class: "muted" });
-  const hosts = { ringkasan: el("div"), domains: el("div"), runs: el("div") };
+  const hosts = { ringkasan: el("div"), adapters: el("div"), domains: el("div"), runs: el("div") };
   const adapter = el("select", null, el("option", { value: "fixture_domain" }, "fixture_domain (offline)"),
     el("option", { value: "public_mirror" }, "public_mirror (terkunci)"));
   const setStatus = (text, bad) => { status.textContent = text; status.className = bad ? "err" : "muted"; };
@@ -29,7 +29,7 @@ async function pageRintis(app) {
         r.cursor, fmtDate(r.finished_at || r.started_at)]), "Belum ada run"));
     const adapterRows = adapters.adapters.map((a) => [a.slug, a.jenis, a.verified ? "terverifikasi" : "belum",
       a.license || "—", a.izin && a.izin.allowed ? "diizinkan" : "terkunci", a.catatan || "—"]);
-    document.querySelector("#rintis-adapters").replaceChildren(
+    hosts.adapters.replaceChildren(
       table(["Adapter", "Jenis", "Verifikasi", "Lisensi", "Izin", "Catatan"], adapterRows));
   }
 
@@ -51,7 +51,7 @@ async function pageRintis(app) {
     hosts.ringkasan,
     card("Jalankan penemuan", el("div", { class: "row" }, adapter,
       el("button", { onclick: run }, "Jalankan Rintis")), status),
-    card("Adapter", el("div", { id: "rintis-adapters" })),
+    card("Adapter", hosts.adapters),
     card("Domain ditemukan", hosts.domains),
     card("Riwayat run", hosts.runs));
   try { await load(); } catch (e) { setStatus(e.message, true); }
@@ -61,6 +61,7 @@ async function pageLacak(app) {
   const status = el("p", { class: "muted" });
   const graphHost = el("div");
   const relationHost = el("div");
+  const summaryHost = el("div");
   const setStatus = (text, bad) => { status.textContent = text; status.className = bad ? "err" : "muted"; };
 
   function drawGraph(g) {
@@ -113,7 +114,7 @@ async function pageLacak(app) {
           } catch (e) { setStatus(e.message, true); }
         } }, r.review_status === "belum_direview" ? "Konfirmasi" : "Batalkan")]),
       "Belum ada relasi"));
-    document.querySelector("#lacak-summary").replaceChildren(
+    summaryHost.replaceChildren(
       el("p", null, "Relasi: " + ringkasan.relasi + " · " + (verdictRows.map(([k, v]) => k + ": " + v).join(" · ") || "belum ada verdict")),
       el("p", { class: "muted" }, ringkasan.catatan));
   }
@@ -132,7 +133,7 @@ async function pageLacak(app) {
     status,
     card("Batas korelasi", el("p", { class: "muted" },
       "Hanya kandidat dan catatan blokir resmi yang sudah ada di bank kandidat. Hubungan tidak disimpulkan dari satu sinyal; skor hubungan, risiko, dan bukti dipisah. Grafik hanya menampilkan relasi yang didukung bukti.")),
-    card("Ringkasan", el("div", { id: "lacak-summary" })),
+    card("Ringkasan", summaryHost),
     card("Analisis", el("button", { onclick: analyze }, "Jalankan korelasi"), status),
     card("Jaring — graf relasi berbukti", graphHost),
     card("Relasi", relationHost));
