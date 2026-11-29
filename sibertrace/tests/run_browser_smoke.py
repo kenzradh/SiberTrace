@@ -38,21 +38,6 @@ def _binary(env, *candidates):
     raise SystemExit(f"{env} tidak ditemukan; set env ke path binary")
 
 
-def _raise_address_space_limit() -> None:
-    """Chromium aborts (SIGTRAP) under a small RLIMIT_AS; drop only that cap.
-
-    Sandbox callers that cap address space for Python cannot reuse the same cap
-    for Chromium, which reserves several GiB of virtual address space at start.
-    """
-    import resource
-
-    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-    if soft == resource.RLIM_INFINITY and hard == resource.RLIM_INFINITY:
-        return
-    resource.setrlimit(resource.RLIMIT_AS, (resource.RLIM_INFINITY,
-                                            resource.RLIM_INFINITY))
-
-
 def _wait_ready(checks: dict, log_dir: Path) -> None:
     pending = dict(checks)
     deadline = time.monotonic() + STARTUP_TIMEOUT_S
@@ -117,8 +102,7 @@ def main():
              "--disable-dev-shm-usage", "--remote-debugging-port=9222",
              "--user-data-dir=" + os.path.join(data_dir, "chromium-profile"),
              "about:blank"],
-            stdout=chrome_log, stderr=subprocess.STDOUT,
-            preexec_fn=_raise_address_space_limit))
+            stdout=chrome_log, stderr=subprocess.STDOUT))
         _wait_ready({
             "aplikasi": (processes[0], "http://127.0.0.1:8765/healthz"),
             "Chromium CDP": (processes[1], "http://127.0.0.1:9222/json/version"),
