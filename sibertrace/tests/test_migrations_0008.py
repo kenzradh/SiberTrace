@@ -23,7 +23,7 @@ def _columns(engine, table):
 def test_migration_graph_has_one_head(tmp_path):
     scripts = ScriptDirectory.from_config(_cfg(tmp_path / "graph.db"))
     assert len(scripts.get_heads()) == 1
-    assert scripts.get_current_head() == "0008_operasi_claim_cycle"
+    assert scripts.get_current_head() == "0009_login_attempt_lockout"
 
 
 def test_fresh_migrations_and_partial_0007_reconcile(tmp_path):
@@ -39,7 +39,7 @@ def test_fresh_migrations_and_partial_0007_reconcile(tmp_path):
         assert {"claim_token", "claim_heartbeat_at"} <= op_columns
         with engine.connect() as conn:
             assert conn.scalar(text("select version_num from alembic_version")) == \
-                "0008_operasi_claim_cycle"
+                "0009_login_attempt_lockout"
     finally:
         engine.dispose()
 
@@ -69,7 +69,7 @@ def test_fresh_migrations_and_partial_0007_reconcile(tmp_path):
         assert op_columns.count("claim_heartbeat_at") == 1
         with engine.connect() as conn:
             assert conn.scalar(text("select version_num from alembic_version")) == \
-                "0008_operasi_claim_cycle"
+                "0009_login_attempt_lockout"
     finally:
         engine.dispose()
 
@@ -85,7 +85,7 @@ def test_canonical_0006_upgrade_without_legacy_heartbeat(tmp_path):
         assert {"claim_token", "claim_heartbeat_at"} <= columns
         with engine.connect() as conn:
             assert conn.scalar(text("select version_num from alembic_version")) == \
-                "0008_operasi_claim_cycle"
+                "0009_login_attempt_lockout"
             assert conn.scalar(text(
                 "select count(*) from operation_runs where claim_heartbeat_at is not null"
             )) == 0
@@ -192,6 +192,6 @@ def test_0006_upgrade_preserves_historical_rows_and_matches_models(tmp_path):
             assert set(OperationRun.__table__.columns.keys()) <= _columns(
                 engine, OperationRun.__tablename__)
             assert conn.scalar(text("select version_num from alembic_version")) == \
-                "0008_operasi_claim_cycle"
+                "0009_login_attempt_lockout"
     finally:
         engine.dispose()

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -19,7 +21,7 @@ from .db import begin_immediate
 from .deps import get_db, get_user
 from .models import (ACTIVE_REPORT_STATUSES, ALLOWED_TRANSITIONS, CANDIDATE_STATUSES,
                      OFFICIAL_STATUSES, REPORT_STATUSES, AIAnalysis, AuditLog,
-                     Candidate, DomainFact, Evidence, Investigation, Job, Report,
+                     Candidate, DomainFact, Evidence, Investigation, Job, LoginAttemptState, Report,
                      ReportItem, Review, RiskScore, ScanResult, SecurityEvent, Source,
                      SystemSetting, User, utcnow)
 from .pipeline import (cancel_pipeline, process_jobs_once, start_pipeline)
@@ -30,7 +32,29 @@ from .urls import validate_competition_url
 
 router = APIRouter(prefix="/api")
 
+LOGIN_LOCKOUT_ATTEMPTS = 5
+LOGIN_LOCKOUT_SECONDS = 300
+LOGIN_LOCKOUT_MAX_SOURCES = 8
+DUMMY_PASSWORD_HASH = (
+    "pbkdf2$210000$000102030405060708090a0b0c0d0e0f$"
+    "3ae9696ae392ab0ffec31beb7e4b4f5f23f7b0ebbb43ee8411f977acc3689263"
+)
+
 REPORT_CLAIM_TTL = timedelta(minutes=15)
+
+
+def _check_dummy_password(password: str) -> bool:
+    _, iterations, salt, expected = DUMMY_PASSWORD_HASH.split("$")
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode(),
+                                 bytes.fromhex(salt), int(iterations)).hex()
+    return hmac.compare_digest(actual, expected)
+
+
+def _reject_login(db: Session, username: str, ip: str) -> None:
+    from .rekam import security_event
+    security_event(db, "login_gagal", {"username": username[:64]}, ip=ip)
+    db.commit()
+    raise HTTPException(status_code=401, detail="Nama pengguna atau kata sandi salah")
 
 
 def _latest_risk(db: Session, cand_id: int) -> RiskScore | None:
@@ -50,31 +74,70 @@ def _data_dir(req: Request) -> str:
 
 @router.post("/auth/login")
 def login(request: Request, payload: dict, db: Session = Depends(get_db)):
-    from .security import SESSION_TTL
     username = str(payload.get("username", "")).strip()
     password = str(payload.get("password", ""))
-    user = db.scalar(select(User).where(User.username == username))
-    ok = user is not None and user.check_password(password)
+    ttl = timedelta(seconds=request.app.state.settings.session_ttl_s)
+    ip = (request.client.host if request.client else "unknown")[:64]
+    user = None
+    if len(username) <= 64:
+        user = db.scalar(select(User).where(User.username == username))
+    if user is None:
+        _check_dummy_password(password)
+        _reject_login(db, username, ip)
+
+    password_hash = user.password_hash
+    ok = user.check_password(password)
+    # Keep password hashing outside SQLite's write lock. Recheck credentials inside it.
+    begin_immediate(db)
+    user = db.get(User, user.id, populate_existing=True)
+    if user is None or user.username != username or user.password_hash != password_hash:
+        _reject_login(db, username, ip)
+    now = utcnow()
+    window = timedelta(seconds=LOGIN_LOCKOUT_SECONDS)
+    states = list(db.scalars(select(LoginAttemptState).where(
+        LoginAttemptState.username == username)))
+    state = next((attempt for attempt in states if attempt.ip == ip), None)
+    if state is not None and state.locked_until is not None and state.locked_until > now:
+        _reject_login(db, username, ip)
+
     if not ok:
-        from .rekam import security_event
-        security_event(db, "login_gagal", {"username": username},
-                       ip=request.client.host if request.client else None)
-        db.commit()
-        raise HTTPException(status_code=401, detail="Nama pengguna atau kata sandi salah")
+        if state is None:
+            if len(states) >= LOGIN_LOCKOUT_MAX_SOURCES:
+                evictable = [attempt for attempt in states
+                             if attempt.locked_until is None or attempt.locked_until <= now]
+                if evictable:
+                    oldest = min(evictable, key=lambda attempt: attempt.last_attempt_at)
+                    db.delete(oldest)
+                    states.remove(oldest)
+            if len(states) < LOGIN_LOCKOUT_MAX_SOURCES:
+                state = LoginAttemptState(username=username, ip=ip, failures=0)
+                db.add(state)
+        if state is not None:
+            if state.locked_until is not None or (
+                    state.last_attempt_at is not None and state.last_attempt_at <= now - window):
+                state.failures = 0
+                state.locked_until = None
+            state.failures += 1
+            state.last_attempt_at = now
+            if state.failures >= LOGIN_LOCKOUT_ATTEMPTS:
+                state.locked_until = now + window
+        _reject_login(db, username, ip)
+
+    if state is not None:
+        db.delete(state)
     from .models import Session as SessionRow
     old = db.scalar(select(SessionRow).where(SessionRow.user_id == user.id))
     if old is not None:
         db.delete(old)
     row = SessionRow(id=os.urandom(32).hex(), user_id=user.id,
-                     expires_at=utcnow() + SESSION_TTL)
+                     expires_at=utcnow() + ttl)
     db.add(row)
     from .rekam import audit
-    audit(db, "tameng", "login", subjek=username, user_id=user.id,
-          ip=request.client.host if request.client else None)
+    audit(db, "tameng", "login", subjek=username, user_id=user.id, ip=ip)
     db.commit()
     resp = Response(json.dumps({"username": user.username, "role": user.role}))
     resp.media_type = "application/json"
-    resp.set_cookie(COOKIE_NAME, row.id, max_age=int(SESSION_TTL.total_seconds()),
+    resp.set_cookie(COOKIE_NAME, row.id, max_age=int(ttl.total_seconds()),
                     httponly=True, samesite="lax", secure=request.url.scheme == "https")
     return resp
 

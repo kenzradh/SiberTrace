@@ -4,7 +4,7 @@ Updated: 2026-11-29; reconciled against checkout `c2467f94b73911eeadc0bf2e4c74f5
 
 ## Current source facts
 - Active local integration branch is `integration/prime`; older agent branch/worktree statuses below are historical, not current checkout truth.
-- Alembic graph is linear: `9102b9a97943` → `0002` → `0003` → `0004` → `0005` → `0006_tilik_official_ref_unique` → `0007_official_block_status` → `0008_operasi_claim_cycle` (single head by source graph inspection; fresh DB test must verify runtime head).
+- Alembic graph is linear through `0009_login_attempt_lockout`, descending from PRIME’s `0008_operasi_claim_cycle`; Task 1.9 candidate migration was not cherry-picked because its parent differed.
 - `0007_official_block_status.py` conditionally adds `status_pemblokiran_resmi` to `tilik_official_checks` and `tilik_records`; it adds no index. `TilikRecord` and `TilikOfficialCheck` model columns have no `index=True`. Therefore prior model/index drift report is stale for this checkout; no index migration is warranted absent demonstrated query/performance requirement.
 - `0008_operasi_claim_cycle.py` conditionally adds `claim_token` and `claim_heartbeat_at`, copying legacy `heartbeat_at` when present. `OperationRun` maps those columns. Regression covers claim exclusion, stale claim reclaim, stale-owner fencing, concurrent cycles, and SIGKILL after a committed claim/checkpoint. The SIGKILL test ages the claim in SQLite before reclaim; it does not prove recovery at every stage boundary.
 - Migration tests cover a fresh upgrade, single head, partial-schema reconciliation and explicit 0006→0007→0008 preservation of historical rows, official blocking status and legacy heartbeat.
