@@ -74,6 +74,25 @@ def test_fresh_migrations_and_partial_0007_reconcile(tmp_path):
         engine.dispose()
 
 
+def test_canonical_0006_upgrade_without_legacy_heartbeat(tmp_path):
+    path = tmp_path / "canonical.db"
+    command.upgrade(_cfg(path), "0006_tilik_official_ref_unique")
+    command.upgrade(_cfg(path), "0007_official_block_status")
+    command.upgrade(_cfg(path), "head")
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        columns = _columns(engine, "operation_runs")
+        assert {"claim_token", "claim_heartbeat_at"} <= columns
+        with engine.connect() as conn:
+            assert conn.scalar(text("select version_num from alembic_version")) == \
+                "0008_operasi_claim_cycle"
+            assert conn.scalar(text(
+                "select count(*) from operation_runs where claim_heartbeat_at is not null"
+            )) == 0
+    finally:
+        engine.dispose()
+
+
 def test_0006_upgrade_preserves_historical_rows_and_matches_models(tmp_path):
     path = tmp_path / "historical.db"
     command.upgrade(_cfg(path), "0006_tilik_official_ref_unique")
