@@ -756,6 +756,21 @@ class OperationRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class OperationMember(Base):
+    """Keanggotaan kandidat per operasi tanpa membuat bank kandidat kedua."""
+    __tablename__ = "operation_members"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    operation_id: Mapped[int] = mapped_column(ForeignKey("operation_runs.id"), index=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    pipeline_version: Mapped[str] = mapped_column(String(32), default="")
+    pipeline_pending_version: Mapped[str] = mapped_column(String(32), default="")
+    lacak_version: Mapped[str] = mapped_column(String(32), default="")
+    lacak_pending_version: Mapped[str] = mapped_column(String(32), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    __table_args__ = (UniqueConstraint("operation_id", "candidate_id", name="uq_operation_member"),)
+
+
 class OperationEvent(Base):
     __tablename__ = "operation_events"
     id: Mapped[int] = mapped_column(primary_key=True)

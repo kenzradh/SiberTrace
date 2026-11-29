@@ -16,7 +16,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import integritas, mode_lock, tilik
+from . import __version__, integritas, mode_lock, tilik
 from .db import begin_immediate
 from .deps import get_db, get_user
 from .models import (ACTIVE_REPORT_STATUSES, ALLOWED_TRANSITIONS, CANDIDATE_STATUSES,
@@ -169,7 +169,7 @@ def me(user: User = Depends(get_user)):
 @router.get("/health")
 def health(request: Request, db: Session = Depends(get_db)):
     db.execute(select(1))
-    return {"ok": True, "versi": "0.2.0"}
+    return {"ok": True, "versi": __version__}
 
 
 @router.get("/kendali/summary")

@@ -1,6 +1,6 @@
 [project]
 name = "sibertrace"
-version = "0.2.0"
+version = "1.0.0rc1"
 description = "SiberTrace — mesin investigasi OSINT untuk pemberantasan website ilegal (kompetisi IMPHNEN)"
 requires-python = ">=3.11"
 dependencies = [

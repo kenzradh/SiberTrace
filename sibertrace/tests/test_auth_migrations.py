@@ -8,7 +8,7 @@ from sibertrace.tests.test_migrations_0008 import _cfg
 def test_login_lockout_migration_preserves_single_prime_lineage(tmp_path):
     cfg = _cfg(tmp_path / "auth.db")
     scripts = ScriptDirectory.from_config(cfg)
-    assert scripts.get_heads() == ["0010_rintis_run_heartbeat"]
+    assert scripts.get_heads() == ["0011_operation_membership"]
     script = scripts.get_revision("0009_login_attempt_lockout")
     assert script.down_revision == "0008_operasi_claim_cycle"
 
@@ -19,6 +19,6 @@ def test_login_lockout_migration_preserves_single_prime_lineage(tmp_path):
         assert columns == {"username", "ip", "failures", "locked_until", "last_attempt_at"}
         with engine.connect() as conn:
             assert conn.scalar(text("select version_num from alembic_version")) == \
-                "0010_rintis_run_heartbeat"
+                "0011_operation_membership"
     finally:
         engine.dispose()

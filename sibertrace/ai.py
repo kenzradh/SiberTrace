@@ -267,11 +267,13 @@ def get_provider(slug: str, settings):
 
 
 def provider_from_row(row, model_id: str, settings):
-    """Bangun adapter dari konfigurasi DB; api key didekripsi di sini saja."""
+    """Bangun adapter DB; mode simulasi tidak boleh memegang transport jaringan."""
     from .ai_providers import provider_key
 
     if row.tipe == "offline" or row.koneksi == "offline":
         return EchoProvider()
+    if row.koneksi != "lokal" and settings.profile == "simulasi":
+        raise AIProviderError("provider jaringan diblokir pada mode simulasi")
     return OpenAICompatibleProvider(
         base_url=row.endpoint,
         model=model_id or row.model,

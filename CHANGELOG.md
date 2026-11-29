@@ -1,6 +1,6 @@
 # Changelog — SiberTrace
 
-## 0.2.0 — belum dirilis (2026-11-28)
+## 1.0.0rc1 — kandidat offline (2026-11-29)
 
 ### Fitur baru
 - Pusat penyedia AI: adapter OpenAI-compatible/DeepSeek, CRUD provider lewat UI, discovery katalog, impor model idempoten, model aktif tanpa restart, kunci API terenkripsi Fernet (`secret.key` terpisah dari DB; env `SIBERTRACE_SECRET_KEY`), gate egress terpisah dari SSRF crawler, dan fallback aman saat kunci tidak terbaca.
@@ -19,7 +19,7 @@
 - Izin mode nyata wajib `expires_at` belum lewat dan `scope` mode; timestamp masa depan ditolak.
 - Backup/restore menolak overwrite/DB kosong, ledger budget AI dipulihkan sebagai sidecar, dan publish memakai staging `.partial` + fsync + hard link tanpa target parsial; [prosedur](docs/BACKUP-RESTORE.md) tetap berlaku.
 - Penulis SQLite memakai `BEGIN IMMEDIATE` untuk mencegah `SQLITE_BUSY_SNAPSHOT`; kirim laporan terfence pada claim dan `dikirim_at`.
-- `requirements.lock` universal berhash; CI install dari lock. Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 0.2.0.
+- `requirements.lock` universal berhash; CI install dari lock. Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 1.0.0rc1.
 - Audit Phase 2: item Rintis gagal menandai run `gagal` + cursor dan resume CAS; `run_due` Pantau mengklaim `next_check_at` atomik; verdict Lacak berubah mereset review manusia + audit.
 - Phase 5: alur kompetisi offline diuji ulang di browser; ekspor/kirim tetap butuh persetujuan manusia; status kandidat tidak otomatis menjadi `terindikasi_ilegal` karena AI/kemiripan, dan KPI UI diberi batas klaim.
 - Phase 3: dedupe Tilik memakai proyeksi kolom; benchmark 100k turun 3,327 s → 0,296 s. Profiling 10k mencatat korelasi `_matches`/`levenshtein` sebagai biaya utama, jadi Rust ditunda. Halaman operasi frontend dipindah ke `pages-ops.js`.

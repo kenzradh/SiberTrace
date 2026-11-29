@@ -93,32 +93,36 @@ def _deletions(value: str) -> set[str]:
     return out
 
 class _FingerprintIndex:
-    """LSH 4x16-bit untuk SimHash; menghindari pemindaian seluruh kandidat."""
+    """Exact Hamming index; guarantees recall through configured threshold."""
     BANDS = 4
     WIDTH = 16
 
-    def __init__(self):
-        self.buckets: dict[tuple[int, int], set[int]] = {}
+    def __init__(self, bands: int = BANDS, width: int = WIDTH):
+        # Retain compact fingerprints; exact Hamming filtering is required since
+        # approximate bands can omit valid pairs under the supported thresholds.
+        self.bands = max(1, int(bands))
+        self.width = max(1, int(width))
+        self.fingerprints: dict[int, int] = {}
 
     def add(self, candidate_id: int, fingerprint: str) -> None:
         try:
             bits = int(fingerprint, 16)
         except (TypeError, ValueError):
             return
-        for band in range(self.BANDS):
-            key = (band, (bits >> (band * self.WIDTH)) & ((1 << self.WIDTH) - 1))
-            self.buckets.setdefault(key, set()).add(candidate_id)
+        if len(fingerprint) > 16 or bits < 0 or bits >= 1 << 64:
+            return
+        self.fingerprints[candidate_id] = bits
 
-    def query(self, fingerprint: str) -> set[int]:
+    def query(self, fingerprint: str, max_distance: int = 12) -> set[int]:
         try:
             bits = int(fingerprint, 16)
         except (TypeError, ValueError):
             return set()
-        out: set[int] = set()
-        for band in range(self.BANDS):
-            key = (band, (bits >> (band * self.WIDTH)) & ((1 << self.WIDTH) - 1))
-            out.update(self.buckets.get(key, set()))
-        return out
+        if len(fingerprint) > 16 or bits < 0 or bits >= 1 << 64:
+            return set()
+        distance = max(0, min(64, int(max_distance)))
+        return {candidate_id for candidate_id, other in self.fingerprints.items()
+                if (bits ^ other).bit_count() <= distance}
 
 @dataclass
 class _Profile:
