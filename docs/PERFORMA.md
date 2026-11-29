@@ -49,8 +49,8 @@ Fixture pernah dipakai tuning; bukan held-out murni dan bukan estimasi akurasi d
 - Dedup rate 1.0; dedup internal dan konsistensi rerun lulus.
 - Durasi benchmark 0,82 detik, RAM peak 111,1 MB. Bukan P50/P95 pipeline,
   bukan benchmark AI eksternal.
-- Suite penuh: **889 passed, 0 failed, 54,598 s** (JUnit, Python 3.14.10 lokal,
-  2026-11-29). Sebelumnya 672 passed; lihat [HASIL-PENGUJIAN](../HASIL-PENGUJIAN.md).
+- Suite gabungan: **923 passed in 76.29s** (2026-11-29, Python 3.14 lokal); CI hijau
+  `825ea93`. Detail acceptance dan residual ada di `REMEDIATION.md`.
 
 ### Startup
 
@@ -93,10 +93,16 @@ sintetis, bukan data nyata.
 
 | Kandidat | Seed | Dedupe | Korelasi | Pasangan | RSS peak | DB |
 |---|---|---|---|---|---|---|
-| 100 | 0,06 s | 0,019 s | 0,018 s | 54 | 86,4 MB | <0,01 MB |
-| 1.000 | 0,17 s | 0,028 s | 0,047 s | 180 | 93,7 MB | <0,01 MB |
-| 10.000 | 1,76 s | 0,286 s | 0,531 s | 1.800 | 154,9 MB | 8,38 MB |
-| 100.000 | 21,58 s | 3,368 s | 6,647 s | 18.000 | 776,7 MB | 81,43 MB |
+| 100 | 0,04 s | 0,012 s | 0,012 s | 54 | 86,5 MB | <0,01 MB |
+| 1.000 | 0,17 s | 0,014 s | 0,048 s | 180 | 93,8 MB | <0,01 MB |
+| 10.000 | 1,77 s | 0,037 s | 0,515 s | 1.800 | 155,0 MB | 8,38 MB |
+| 100.000 | 21,18 s | 0,300 s | 6,695 s | 18.000 | 776,9 MB | 81,43 MB |
+
+Angka tabel adalah run setelah optimasi dedupe. Pada mesin yang sama, run
+sebelum optimasi 100k mencatat dedupe 3,327 s dan korelasi 6,696 s; sesudahnya
+dedupe 0,296 s dan korelasi 6,615 s. Dedupe kini memproyeksikan kolom yang
+dibutuhkan, bukan memuat dua entitas ORM per rekaman. Korelasi tidak berubah
+karena bottleneck-nya berbeda.
 
 Catatan:
 
@@ -107,8 +113,12 @@ Catatan:
 - Dedupe memakai query SQL terindeks untuk URL persis, ternormalisasi, dan kunci
   kompetisi. Sidik konten disimpan setelah Sisir, sehingga tidak ada pemindaian
   teks berulang pada setiap pemeriksaan.
-- Rust belum dievaluasi karena profiling belum menunjukkan dedupe sebagai
-  bottleneck dominan; seed dan korelasi lebih besar.
+- Profiling 10k (cProfile, satu proses): korelasi 1,128 s dengan `_matches`
+  0,624 s dan `levenshtein` 0,466 s dari 6.561 panggilan; dedupe 0,360 s.
+  Setelah proyeksi kolom, dedupe 10k turun ke 0,037 s. Seed DB dan pencocokan
+  label/konten tetap biaya utama, jadi Rust belum dijustifikasi oleh data ini.
+- `frontend/app.js` dipecah menjadi `app.js` (inti, 1.016 baris) dan
+  `pages-ops.js` (Rintis/Lacak/Pantau/Operasi, 344 baris) tanpa mengubah API.
 
 ## Performa pipeline (target internal, bukan jaminan)
 

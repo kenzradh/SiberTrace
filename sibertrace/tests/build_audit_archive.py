@@ -15,8 +15,10 @@ def main():
                     "sibertrace/tests/*.mjs", "frontend/*.html", "frontend/*.js", "frontend/*.css"):
         names.update(str(path.relative_to(root)) for path in root.glob(pattern))
     names.update("docs/" + name for name in (
-        "ARSITEKTUR-AI.md", "ARSITEKTUR-INVESTIGASI.md", "BACKUP-RESTORE.md",
-        "OPERASIONAL-TIM.md", "PERFORMA.md", "ROADMAP-HACKATHON.md",
+        "AI-9ROUTER.md", "ARSITEKTUR-AI.md", "ARSITEKTUR-INVESTIGASI.md",
+        "BACKUP-RESTORE.md",
+        "LACAK.md", "OPERASI.md", "OPERASIONAL-TIM.md", "PANTAU.md",
+        "PERFORMA.md", "RINTIS.md", "ROADMAP-HACKATHON.md", "STATUS-FITUR.md",
         "TILIK.md",
         "STRATEGI-KOMPETISI.md", "STRATEGI-SUMBER-DATA.md", "SECURITY-FINDINGS.md",
         "REMEDIATION.md", "AUTHORIZATION.md", "DEPENDENCY-ENVIRONMENT.md"))

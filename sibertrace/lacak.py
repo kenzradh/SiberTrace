@@ -356,12 +356,22 @@ def _signature(signals: list[dict]) -> list[str]:
                   for s in signals)
 
 def _stale_relations(db: Session, produced: set[tuple[int, int]],
-                     keep_ids: set[int] | None = None) -> int:
+                     scope_ids: list[int] | None = None,
+                     user_id: int | None = None) -> int:
+    query = select(LacakRelation)
+    if scope_ids is not None:
+        if not scope_ids:
+            return 0
+        query = query.where(LacakRelation.candidate_id.in_(scope_ids))
     stale = []
-    for rel in db.scalars(select(LacakRelation)).all():
-        if keep_ids is not None and rel.id not in keep_ids:
-            continue
+    for rel in db.scalars(query).all():
         if (rel.candidate_id, rel.blocked_candidate_id) in produced:
+            continue
+        if (rel.verdict == "tidak_terkait" and rel.signals == "[]"
+                and rel.signal_groups == 0
+                and rel.review_status == "belum_direview"):
+            # Sudah kanonik; mengulang audit tiap analisis penuh hanya
+            # menumbuhkan audit_log tanpa bukti baru.
             continue
         stale.append(rel)
     if not stale:
@@ -371,6 +381,8 @@ def _stale_relations(db: Session, produced: set[tuple[int, int]],
         db.execute(delete(LacakEvidence).where(
             LacakEvidence.relation_id.in_(part)))
     for rel in stale:
+        verdict_lama = rel.verdict
+        review_lama = rel.review_status
         rel.verdict = "tidak_terkait"
         rel.relationship_score = 0.0
         rel.risk_score = 0.0
@@ -382,6 +394,14 @@ def _stale_relations(db: Session, produced: set[tuple[int, int]],
             ensure_ascii=False)
         rel.review_status = "belum_direview"
         rel.updated_at = utcnow()
+        if review_lama != "belum_direview":
+            audit_fn(db, "lacak", "review_direset", subjek=f"rel#{rel.id}",
+                     detail={"dari": verdict_lama, "ke": "tidak_terkait",
+                             "review_sebelumnya": review_lama,
+                             "sebab": "relasi_usang"}, user_id=user_id)
+        audit_fn(db, "lacak", "relasi_usang", subjek=f"rel#{rel.id}",
+                 detail={"dari": verdict_lama, "review_sebelumnya": review_lama},
+                 user_id=user_id)
     return len(stale)
 
 def analyze(db: Session, candidate_ids: list[int] | None = None,
@@ -396,7 +416,14 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
     if not blocked_set:
         result["catatan"] = "belum ada blokir resmi"
         if persist:
-            result["usang"] = _stale_relations(db, set()) if full_scope else 0
+            if full_scope:
+                result["usang"] = _stale_relations(
+                    db, set(), user_id=user_id)
+            elif candidate_ids is not None:
+                result["usang"] = _stale_relations(
+                    db, set(), candidate_ids, user_id)
+            else:
+                result["usang"] = 0
             audit_fn(db, "lacak", "analisis_korelasi", subjek="dataset",
                      detail={"pasangan": 0}, user_id=user_id)
             db.commit()
@@ -429,6 +456,8 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                 changed = (rel.verdict != score["verdict"]
                            or _signature(_json(rel.signals, []))
                            != _signature(signals))
+                verdict_lama = rel.verdict
+                review_lama = rel.review_status
                 rel.verdict = score["verdict"]
                 rel.relationship_score = score["relationship_score"]
                 rel.risk_score = score["risk_score"]
@@ -437,8 +466,14 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                 rel.signals = json.dumps(signals, ensure_ascii=False)
                 rel.explanation = json.dumps(score["explanation"],
                                               ensure_ascii=False)
-                if changed:
+                if changed and review_lama != "belum_direview":
+                    # Keputusan manusia tidak boleh berubah diam-diam saat
+                    # bukti berubah; reset harus tercatat.
                     rel.review_status = "belum_direview"
+                    audit_fn(db, "lacak", "review_direset", subjek=f"rel#{rel.id}",
+                             detail={"dari": verdict_lama, "ke": score["verdict"],
+                                     "review_sebelumnya": review_lama},
+                             user_id=user_id)
                 rel.updated_at = utcnow()
                 db.execute(delete(LacakEvidence).where(
                     LacakEvidence.relation_id == rel.id))
@@ -457,7 +492,13 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                     "url_diblokir": source.candidate.url_normatif,
                     "signals": signals, **score})
     if persist:
-        result["usang"] = _stale_relations(db, produced) if full_scope else 0
+        if full_scope:
+            result["usang"] = _stale_relations(db, produced, user_id=user_id)
+        elif candidate_ids is not None:
+            result["usang"] = _stale_relations(
+                db, produced, candidate_ids, user_id)
+        else:
+            result["usang"] = 0
         audit_fn(db, "lacak", "analisis_korelasi", subjek="dataset",
                  detail={"pasangan": result["pasangan"],
                          "terkait_kuat": result["terkait_kuat"],

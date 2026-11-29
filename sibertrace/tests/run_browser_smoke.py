@@ -68,7 +68,7 @@ def main():
         else:
             raise RuntimeError("browser/app startup failed")
         subprocess.run([node, str(script)],
-                       env=dict(os.environ, SMOKE_PASSWORD=password), check=True, timeout=60)
+                       env=dict(os.environ, SMOKE_PASSWORD=password), check=True, timeout=120)
     finally:
         for process in reversed(processes):
             process.terminate()

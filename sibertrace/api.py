@@ -15,12 +15,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import integritas, mode_lock, tilik
+from .db import begin_immediate
 from .deps import get_db, get_user
-from .models import (ACTIVE_REPORT_STATUSES, CANDIDATE_STATUSES, OFFICIAL_STATUSES,
-                     REPORT_STATUSES, AIAnalysis, AuditLog, Candidate, DomainFact,
-                     Evidence, Investigation, Job, Report, ReportItem, Review,
-                     RiskScore, ScanResult, SecurityEvent, Source, SystemSetting, User,
-                     utcnow)
+from .models import (ACTIVE_REPORT_STATUSES, ALLOWED_TRANSITIONS, CANDIDATE_STATUSES,
+                     OFFICIAL_STATUSES, REPORT_STATUSES, AIAnalysis, AuditLog,
+                     Candidate, DomainFact, Evidence, Investigation, Job, Report,
+                     ReportItem, Review, RiskScore, ScanResult, SecurityEvent, Source,
+                     SystemSetting, User, utcnow)
 from .pipeline import (cancel_pipeline, process_jobs_once, start_pipeline)
 from .security import COOKIE_NAME, require_perm, require_user
 from .sidik import claim_candidate, release_candidate, transition
@@ -250,6 +251,7 @@ def jelajah_import(payload: dict, request: Request, db: Session = Depends(get_db
         urls = [s.url for s in seeds]
     if len(urls) > 1000:
         raise HTTPException(400, "urls harus daftar maksimal 1000")
+    begin_immediate(db)
     return import_urls(db, urls, source_id=source_id,
                        kategori_andaian=payload.get("kategori_andaian"),
                        catatan=str(payload.get("catatan", ""))[:500],
@@ -319,6 +321,7 @@ def candidate_detail(candidate_id: int, request: Request, db: Session = Depends(
             "simulasi": c.simulasi, "flag_kemiripan": c.flag_kemiripan,
             "catatan": c.catatan, "claimed_by": c.claimed_by,
             "created_at": c.created_at.isoformat() if c.created_at else None,
+            "allowed_transitions": sorted(ALLOWED_TRANSITIONS.get(c.status, set())),
         },
         "investigation": None if not inv else {
             "status": inv.status, "pipeline_version": inv.pipeline_version,
@@ -422,6 +425,7 @@ def sidik_queue(status: str = "menunggu_pemeriksaan", claimed_by_me: bool = Fals
 @router.post("/sidik/{candidate_id}/claim")
 def sidik_claim(candidate_id: int, db: Session = Depends(get_db),
                 user: User = Depends(require_perm("sidik:review"))):
+    begin_immediate(db)
     c = db.get(Candidate, candidate_id)
     if c is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
@@ -435,6 +439,7 @@ def sidik_claim(candidate_id: int, db: Session = Depends(get_db),
 @router.post("/sidik/{candidate_id}/release")
 def sidik_release(candidate_id: int, db: Session = Depends(get_db),
                   user: User = Depends(require_perm("sidik:review"))):
+    begin_immediate(db)
     c = db.get(Candidate, candidate_id)
     if c is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
@@ -449,6 +454,7 @@ def sidik_release(candidate_id: int, db: Session = Depends(get_db),
 def sidik_transisi(candidate_id: int, payload: dict, request: Request,
                    db: Session = Depends(get_db),
                    user: User = Depends(require_perm("sidik:review"))):
+    begin_immediate(db)
     c = db.get(Candidate, candidate_id)
     if c is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
@@ -507,6 +513,7 @@ def bukti_detail(evidence_id: int, db: Session = Depends(get_db),
 @router.post("/bukti/{evidence_id}/verify")
 def bukti_verify(evidence_id: int, request: Request, db: Session = Depends(get_db),
                  user: User = Depends(require_perm("bukti:write"))):
+    begin_immediate(db)
     e = db.get(Evidence, evidence_id)
     if e is None:
         raise HTTPException(404, "bukti tidak ditemukan")
@@ -587,6 +594,7 @@ def lapor_list(status: str | None = None, db: Session = Depends(get_db),
 @router.post("/lapor/reports")
 def lapor_create(payload: dict, request: Request, db: Session = Depends(get_db),
                  user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     profile = request.app.state.settings.profile
     judul = str(payload.get("judul", "")).strip()
     ids = payload.get("candidate_ids") or []
@@ -654,6 +662,7 @@ def lapor_detail(report_id: int, db: Session = Depends(get_db),
 @router.post("/lapor/reports/{report_id}/claim")
 def lapor_claim(report_id: int, db: Session = Depends(get_db),
                 user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
@@ -673,6 +682,7 @@ def lapor_claim(report_id: int, db: Session = Depends(get_db),
 @router.post("/lapor/reports/{report_id}/release")
 def lapor_release(report_id: int, db: Session = Depends(get_db),
                   user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
@@ -688,6 +698,7 @@ def lapor_release(report_id: int, db: Session = Depends(get_db),
 def lapor_export(report_id: int, request: Request, format: str = "txt",
                  db: Session = Depends(get_db),
                  user: User = Depends(require_perm("lapor:read"))):
+    begin_immediate(db)
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
@@ -746,6 +757,7 @@ def lapor_export(report_id: int, request: Request, format: str = "txt",
 def lapor_status(report_id: int, payload: dict, request: Request,
                  db: Session = Depends(get_db),
                  user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
@@ -769,6 +781,7 @@ def lapor_status(report_id: int, payload: dict, request: Request,
             with db.no_autoflush:
                 fenced = db.execute(update(Report).where(
                     Report.id == r.id, Report.status == r.status,
+                    Report.dikirim_at.is_(None),
                     Report.claimed_by == user.id, Report.claimed_until > now,
                 ).values(status=status, dikirim_at=now).execution_options(
                     synchronize_session=False))
@@ -811,6 +824,7 @@ def lapor_status(report_id: int, payload: dict, request: Request,
 def lapor_item_status(report_id: int, candidate_id: int, payload: dict,
                       db: Session = Depends(get_db),
                       user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     it = db.scalar(select(ReportItem).where(ReportItem.report_id == report_id,
                                             ReportItem.candidate_id == candidate_id))
     if it is None:
@@ -919,9 +933,20 @@ def settings_izin(payload: dict, db: Session = Depends(get_db),
     if jenis not in ("jaringan", "sumber"):
         raise HTTPException(400, "jenis izin harus 'jaringan' atau 'sumber'")
     allowed = payload.get("allowed") is True
+    expires_at = payload.get("expires_at")
+    scope = mode_lock.parse_scope(payload.get("scope"))
+    if allowed:
+        if not mode_lock.expiry_ok(expires_at):
+            raise HTTPException(400, "expires_at wajib dan harus di masa depan")
+        if scope is None or not scope <= set(mode_lock.ALL_MODES) | {"semua"}:
+            raise HTTPException(400,
+                                "scope izin harus daftar mode yang valid atau 'semua'")
     data = {"allowed": allowed, "allowed_by": user.id,
             "allowed_at": utcnow().isoformat(),
             "catatan": str(payload.get("catatan", ""))[:500]}
+    if allowed:
+        data["expires_at"] = expires_at
+        data["scope"] = sorted(scope)
     key = f"izin.{jenis}"
     row = db.get(SystemSetting, key)
     if row is None:

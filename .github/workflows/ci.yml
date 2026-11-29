@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,7 +22,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - run: pip install -e .[dev]
+      - run: pip install -r requirements.lock
+      - run: pip install --no-deps -e .
       - run: python -m pytest -q
 
   wheel:
@@ -49,7 +51,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - run: pip install -e .[dev]
+      - run: pip install -r requirements.lock
+      - run: pip install --no-deps -e .
       - uses: browser-actions/setup-chrome@v1
         id: chrome
       - run: python sibertrace/tests/run_browser_smoke.py

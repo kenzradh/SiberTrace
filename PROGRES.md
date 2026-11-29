@@ -1,11 +1,14 @@
 # Progres — SiberTrace v0.2
 
-Pembaruan **2026-11-29**. **Belum selesai; belum competition-ready.** Suite
-snapshot ini **889 passed in 54.60s**, bukan penjumlahan tes paralel. Browser
-smoke 12 rute PASS; wheel build dan migrasi fresh ke
-`0006_tilik_official_ref_unique` lulus. Review independen commit `86cb036`
-selesai; verifikasi ulang independen pada `0d4175f` menyatakan F1–F6
-`VERIFIED`, tanpa regresi runtime baru. Detail status dan residual ada di
+Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite
+gabungan **923 passed in 76.29s** (Python 3.14 lokal), bukan penjumlahan tes
+paralel. CI hijau `825ea93` (run `46221928879`). Browser E2E Chromium offline
+impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
+ke `0006_tilik_official_ref_unique` terverifikasi 37 tabel. Review independen
+commit `86cb036` selesai (RV-006); verifikasi ulang pada `0d4175f` menyatakan
+F1–F6 `VERIFIED`. Review lanjutan snapshot Rintis/Lacak/Pantau/Operasi
+menemukan atomisitas item, pause, kegagalan Pantau, dan relasi usang; semuanya
+diperbaiki dengan regresi. Detail status dan residual ada di
 [docs/STATUS-FITUR.md](docs/STATUS-FITUR.md).
 
 ## Posisi saat ini
@@ -18,6 +21,13 @@ selesai; verifikasi ulang independen pada `0d4175f` menyatakan F1–F6
   publik tetap terkunci sampai izin/lisensi diverifikasi.
 - Lacak memisahkan relationship/risk/evidence score dan menampilkan Jaring hanya
   untuk relasi yang didukung sinyal.
+- Alur kompetisi offline (impor duplikat + buka kandidat terinvestigasi → review → persetujuan → ekspor) PASS
+  di browser; kemiripan/AI tidak mengubah status kandidat menjadi ilegal.
+- Dedupe Tilik 100k turun 3,327 s → 0,296 s lewat proyeksi kolom; korelasi
+  tetap 6,6 s. Profiling menempatkan `_matches`/`levenshtein` dan seed DB
+  sebagai biaya utama, bukan dedupe.
+- `frontend/app.js` dipecah ke `pages-ops.js` untuk halaman Rintis/Lacak/Pantau/
+  Operasi; smoke browser dan E2E tetap lulus.
 - Pantau mengelola kasus/watchlist/status/notifikasi/audit; pemeriksaan dipicu
   eksplisit atau siklus Operasi, bukan scheduler latar mandiri.
 - Operasi menjalankan satu bank kandidat dari Rintis sampai Pantau, lalu
@@ -28,10 +38,11 @@ selesai; verifikasi ulang independen pada `0d4175f` menyatakan F1–F6
   Playground, bandingkan, dan estimasi biaya. 9Router/DeepSeek/Ollama nyata
   belum diuji; budget per provider belum ditegakkan terpisah.
 - Tilik tetap lapisan dedup/prioritas/antrean/pengiriman manual. Dedupe memakai
-  query terindeks; sidik konten disimpan setelah Sisir.
-- Benchmark 100k: dedupe 3,368 s, korelasi 6,647 s, 18.000 pasangan, RSS peak
-  776,7 MB, DB 81,43 MB. Analisis Lacak memakai batch 2.000; RSS berasal dari
-  proses seed+analisis, bukan hanya analisis. Dataset sintetis/tuned, bukan SLA.
+  query terindeks + proyeksi kolom; sidik konten disimpan setelah Sisir.
+- Benchmark 100k: dedupe 0,300 s (sebelum 3,327 s), korelasi 6,695 s, 18.000
+  pasangan, RSS peak 776,9 MB, DB 81,43 MB. Analisis Lacak memakai keyset batch
+  2.000; RSS berasal dari proses seed+analisis, bukan hanya analisis. Dataset
+  sintetis/tuned, bukan SLA.
 - Ringkasan Kendali diagregasi SQL (121,6 ms pada 100k kandidat, run
   2026-11-28).
 
@@ -39,13 +50,17 @@ selesai; verifikasi ulang independen pada `0d4175f` menyatakan F1–F6
 
 | Scope | Acceptance tersisa |
 |---|---|
-| P9/rilis | Sisa Low (backfill izin, oracle F10, batas bind F6, F7/F9); commit/push; persetujuan akhir. |
+| ST-001 | Deployment proxy/HTTPS final; expiry/scope/timestamp masa depan sudah ditutup. |
+| ST-002 | Breaker lintas host/NFS dan reset operasional; hard deadline child sudah diuji. |
+| ST-003–ST-007 | Proxy/HTTPS deployment; filesystem TOCTOU bukti dan provider nyata tetap residual. |
+| ST-008 | Heartbeat lintas host/NFS; efek luar DB setelah lease hilang. |
+| P1 impor/AI | Continuity billing terhadap provider nyata; provider eksternal tidak diuji. Konkurensi impor sudah diuji. Ledger sudah ikut backup/restore. |
+| P1 Nalar/UI/install | Release workflow saat tag dan upgrade drift; E2E UI impor duplikat → review → ekspor sudah PASS offline. |
+| P9/rilis | Sisa Low (backfill izin, oracle F10, batas bind F6, F7/F9); verifikasi release workflow; commit/push; persetujuan akhir. |
 | Sumber nyata | Integrasi Rintis publik, crawling investigasi, izin/ketentuan. |
 | AI | Provider 9Router/DeepSeek/Ollama nyata, billing continuity, budget per provider. |
 | Tilik | Pemecahan penuh `tilik.py` menjadi paket; race multi-host/PostgreSQL. |
-| UI | E2E penuh impor→review→ekspor; proxy/HTTPS deployment. |
-| Infra | Dependency lock/fresh resolver, release workflow saat tag, heartbeat lintas host. |
-| ST-001–ST-008 | Expiry/scope izin, strict timeout, race lintas sesi, sisa residual di audit. |
+| Infra | Dependency lock sudah berhash; release workflow saat tag dan heartbeat lintas host. |
 
 ## Rujukan
 

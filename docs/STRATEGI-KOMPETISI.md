@@ -35,7 +35,7 @@
 |---|---|
 | Submit manual lambat (1–3 menit/entri via browser) | Persiapan penuh; 2 penguat; template salin-tempel dari ekspor Lapor |
 | Link diklaim tim lain | Saring akhir sesaat sebelum submit; prioritas path unik |
-| Penolakan kategori | Nalar menandai kategori; review fokus pada kategori kuat (judol paling sesuai tema) |
+| Penolakan kategori | Nalar menandai kategori; review fokus pada kategori kuat (judol paling sesuai tema). Skor AI/kemiripan bukan putusan hukum dan tidak mengubah status otomatis. |
 | Situs mati saat dinilai | Simpan bukti snapshot; tulis status dalam catatan laporan |
 | Jadwal bergeser | Cek ulang halaman aturan 4 Des 23.00 WIB; mode kompetisi tetap terkunci sampai verifikasi |
 

@@ -90,20 +90,14 @@ def run_sisir(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
     else:
         if not mode_lock.network_allowed(db, settings.profile):
             raise StageError("akses jaringan tidak diizinkan (izin/kill switch)")
-        from .ssrf import NetworkBlocked, fetch_guarded, fetch_isolated
+        from .ssrf import NetworkBlocked, fetch_isolated
         breaker = settings.network_breaker
         try:
             breaker.check()
-            if settings.network_isolation:
-                res = fetch_isolated(cand.url_normatif, settings.max_response_bytes,
-                                     settings.timeout_s, settings.max_redirects,
-                                     settings.max_total_seconds,
-                                     settings.max_decompress_ratio)
-            else:
-                res = fetch_guarded(cand.url_normatif, settings.max_response_bytes,
-                                    settings.timeout_s, settings.max_redirects,
-                                    max_total_seconds=settings.max_total_seconds,
-                                     max_decompress_ratio=settings.max_decompress_ratio)
+            res = fetch_isolated(cand.url_normatif, settings.max_response_bytes,
+                                 settings.timeout_s, settings.max_redirects,
+                                 settings.max_total_seconds,
+                                 settings.max_decompress_ratio)
             if res.status >= 500:
                 breaker.failure()
             else:
@@ -441,7 +435,8 @@ def ensure_investigation(db: Session, cand: Candidate,
 
 
 def start_pipeline(db: Session, candidate_ids: list[int],
-                   pipeline_version: int = PIPELINE_VERSION) -> dict:
+                   pipeline_version: int = PIPELINE_VERSION,
+                   commit: bool = True) -> dict:
     dibuat = 0
     for cid in candidate_ids:
         cand = db.get(Candidate, cid)
@@ -465,7 +460,8 @@ def start_pipeline(db: Session, candidate_ids: list[int],
                 pass
         audit_fn(db, "pipeline", "dijalankan", subjek=f"cand#{cid}",
                  detail={"stages": STAGES, "pipeline_version": pipeline_version})
-    db.commit()
+    if commit:
+        db.commit()
     return {"jobs_dibuat": dibuat}
 
 

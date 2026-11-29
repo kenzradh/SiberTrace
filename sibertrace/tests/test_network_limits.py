@@ -1,5 +1,7 @@
 import gzip
 import ipaddress
+import sys
+import time
 
 import httpx
 import pytest
@@ -69,13 +71,38 @@ def test_truncated_compression_rejected():
         fetch(gzip.compress(b"hello")[:-4], {"content-encoding": "gzip"})
 
 
-@pytest.mark.parametrize("isolated", [False, True])
-def test_network_breaker_shared_across_pipeline_calls(monkeypatch, tmp_path, isolated):
+def test_isolated_child_is_killed_at_hard_deadline():
+    started = time.monotonic()
+    with pytest.raises(ssrf.NetworkBlocked, match="melebihi batas waktu"):
+        ssrf._run_isolated("{}", 0.5,
+                           command=[sys.executable, "-c",
+                                    "import time; time.sleep(30)"])
+    assert time.monotonic() - started < 5
+
+
+def test_isolated_fetch_reports_hard_limit(monkeypatch):
+    seen = {}
+
+    class Proc:
+        returncode = 0
+        stdout = '{"status": 200, "headers": {}, "content_b64": "", "final_url": "https://x/", "resolved_ips": []}'
+        stderr = ""
+
+    def fake(payload, limit, command=None):
+        seen["limit"] = limit
+        return Proc()
+
+    monkeypatch.setattr(ssrf, "_run_isolated", fake)
+    ssrf.fetch_isolated("https://x/", 100, 2, 0, max_total_seconds=7)
+    assert seen["limit"] == 7 + ssrf.SPAWN_MARGIN_S
+
+
+def test_network_breaker_shared_across_pipeline_calls(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from sibertrace import pipeline
     from sibertrace.config import Settings
     settings = Settings(data_dir=str(tmp_path), profile="investigasi",
-                        network_isolation=isolated, network_breaker_threshold=2)
+                        network_breaker_threshold=2)
     monkeypatch.setattr(pipeline, "current_mode", lambda *args: "investigasi")
     monkeypatch.setattr(pipeline.mode_lock, "network_allowed", lambda *args: True)
     monkeypatch.setattr("sibertrace.rekam.security_event", lambda *args: None)
@@ -83,7 +110,7 @@ def test_network_breaker_shared_across_pipeline_calls(monkeypatch, tmp_path, iso
     def failure(*args, **kwargs):
         calls.append(args[0])
         raise ssrf.NetworkBlocked("fixture connection failure")
-    monkeypatch.setattr(ssrf, "fetch_isolated" if isolated else "fetch_guarded", failure)
+    monkeypatch.setattr(ssrf, "fetch_isolated", failure)
     candidate = SimpleNamespace(url_normatif="https://fixture.example/")
     for _ in range(3):
         with pytest.raises(pipeline.StageError):

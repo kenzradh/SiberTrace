@@ -80,6 +80,33 @@ def test_import_malformed_payload_returns_400(app_client, payload):
         assert response.status_code == 400
 
 
+def test_permission_grant_requires_expiry_and_scope(app_client):
+    from datetime import datetime, timedelta, timezone
+    from fastapi.testclient import TestClient
+    app, settings = app_client
+    future = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    with TestClient(app) as client:
+        password = settings.credentials_path.read_text().split("\n")[1].split()[1]
+        client.post("/api/auth/login", json={"username": "admin", "password": password})
+        headers = {"Origin": "http://testserver"}
+        missing = client.post("/api/settings/izin", headers=headers,
+                              json={"jenis": "jaringan", "allowed": True})
+        assert missing.status_code == 400, missing.text
+        bad_scope = client.post("/api/settings/izin", headers=headers,
+                                json={"jenis": "jaringan", "allowed": True,
+                                      "expires_at": future, "scope": ["asing"]})
+        assert bad_scope.status_code == 400, bad_scope.text
+        good = client.post("/api/settings/izin", headers=headers,
+                           json={"jenis": "jaringan", "allowed": True,
+                                 "expires_at": future, "scope": ["investigasi"]})
+        assert good.status_code == 200, good.text
+        assert good.json()["izin.jaringan"]["scope"] == ["investigasi"]
+        assert good.json()["izin.jaringan"]["expires_at"] == future
+        revoke = client.post("/api/settings/izin", headers=headers,
+                             json={"jenis": "jaringan", "allowed": False})
+        assert revoke.status_code == 200, revoke.text
+
+
 def test_rekam_append_only(app_client):
     from fastapi.testclient import TestClient
     from sqlalchemy import select

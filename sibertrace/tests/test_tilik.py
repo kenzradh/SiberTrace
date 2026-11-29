@@ -420,7 +420,7 @@ def test_api_resmi_memaksa_url_dan_sumber(env, monkeypatch):
         dipanggil["url"] = url
         return Respons()
 
-    monkeypatch.setattr("sibertrace.ssrf.fetch_guarded", fake_fetch)
+    monkeypatch.setattr("sibertrace.ssrf.fetch_isolated", fake_fetch)
     hasil = tilik_official.check_api(
         db, SimpleNamespace(profile="kompetisi"), rec, users[1].id)
     db.commit()
@@ -722,3 +722,25 @@ def test_status_resmi_ditolak_tidak_masuk_siap_kirim(env):
     rec.status_investigasi = "siap_dikirim"
     db.commit()
     assert tilik.pantau_ringkasan(db)["siap_dikirim"] == 0
+
+def test_kemiripan_internal_tidak_mengubah_status_kandidat(env):
+    _, db, users = env
+    teks = "slot gacor bonus deposit harian layanan pelanggan"
+    cand, rec = _add(db, "https://status-a.example/", text=teks)
+    _add(db, "https://status-b.example/", text=teks)
+    before = cand.status
+    hasil = tilik.check_duplicates(db, cand, user_id=users[0].id)
+    db.refresh(cand)
+    assert hasil["verdict"] == "kemiripan_konten"
+    # Kemiripan hanya indikasi internal; status kandidat tidak menjadi ilegal.
+    assert cand.status == before == "kandidat_baru"
+    assert rec.status_duplikasi_internal == "kemiripan_konten"
+
+def test_sidik_konten_rusak_tidak_membuat_pemeriksaan_gagal(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://sidik-rusak.example/", text="teks uji")
+    rec.content_fingerprint = "bukan-hex"
+    db.commit()
+    hasil = tilik.check_duplicates(db, cand, user_id=users[0].id)
+    assert hasil["verdict"] == "unik"
+    assert rec.content_fingerprint == ""
