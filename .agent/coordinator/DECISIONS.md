@@ -1,5 +1,8 @@
 # Keputusan
 
+- **2026-11-29 PRIME continuation authorization:** Project Owner approved all remaining local roadmap work (Rust, Go/NADI, full benchmark, optimizations, adaptive resource governor, RV-007 ST-009–018, migration integrity, concurrency/recovery, intelligence, frontend, security, architecture, dependencies, docs, regression, packaging, trusted artifact promotion, local release candidate). PRIME is sole engineering owner. Do not re-request this authorization. Keep execution local; no push, main merge, public release, real/external provider, paid API, or live-target scanning without separate approval. Preserve sandboxing, shared resource lock, measured results only, exact-SHA evidence, Python fallback, and review separation: self-review is not independent audit.
+- Browser process budget: do not apply Python's 2 GiB `RLIMIT_AS` to Chromium; measured result is exit `-5`. Browser run with `--nproc=96` produced `EAGAIN` at Node launch during the 967-test suite overlap. Retain process limits, raise only after current-process census and resource measurement; browser and test runs remain serialized under shared lock.
+
 - Model ditemukan melalui katalog: `9router/kenari/qwen3-8-27b-uncensored`.
 - CLI terpasang: OpenCode v2.3.0. Agent 02 dijalankan sebagai proses CLI kedua, bukan simulasi.
 - Sesi aktual SP-001: `ses_dde8f5e4dffe9mztVC5qEzqn8D`; proses induk `147410`, batas 600 detik. Log proses disimpan di `/tmp/opencode/`, tidak dipublikasikan.

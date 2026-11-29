@@ -1,5 +1,9 @@
 # Handoff log
 
+## PRIME continuation authorization — 2026-11-29
+
+Project Owner explicitly authorized all remaining local SiberTrace roadmap work and assigned sole engineering ownership to PRIME: Rust, Go/NADI, benchmark, optimization, adaptive governor, RV-007 ST-009–018, migrations, recovery/concurrency, intelligence, frontend, security, architecture, dependency validation, documentation, regressions, packaging, trusted artifact promotion, and local release candidate. No repeated authorization request needed. Still prohibited absent separate approval: push, merge to `main`, public release, external provider activation, paid APIs, live-target scanning. Keep sandbox and shared lock; results require exact source SHA and raw evidence. Self-review is not independent audit.
+
 ## RV-007 coordinator baseline
 
 - Baseline commit: `06131d8d507c98f01d2b5955a985a849fdb65495`.
