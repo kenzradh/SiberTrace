@@ -53,7 +53,9 @@ daftar. Profil domain yang diblokir tetap dimuat sekali sebagai sisi pembanding.
 Analisis ulang mereset `review_status` ke `belum_direview` bila sinyal atau
 verdict berubah. Relasi yang tidak lagi dihasilkan pada analisis penuh ditandai
 `tidak_terkait`, skor/bukti dibersihkan, dan tidak tampil di Jaring; relasi tidak
-dihapus agar riwayat tetap dapat diaudit.
+dihapus agar riwayat tetap dapat diaudit. Penandaan ini idempoten: analisis
+penuh berikutnya tidak menulis ulang `updated_at` atau menambah audit
+`relasi_usang` untuk relasi yang sudah kanonik usang.
 
 ## Tes dan batas
 

@@ -1,7 +1,7 @@
 # Hasil Pengujian — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. Suite gabungan Phase 1 + snapshot Rintis/Lacak/Pantau/Operasi:
-**923 passed in 67.90s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
+**923 passed in 76.29s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
 Review independen commit `86cb036` selesai (RV-006: tanpa Critical/High, enam Medium dan
 enam Low); verifikasi ulang independen pada `0d4175f` menyatakan F1–F6 `VERIFIED`. Review
 lanjutan snapshot Rintis/Lacak/Pantau/Operasi menemukan atomisitas item Rintis, pause,
@@ -30,8 +30,8 @@ berasal dari eksekusi nyata; gate rilis penuh belum selesai.
 - **Wheel:** `pip wheel . --no-deps` berhasil; 92 entri memuat `frontend/`,
   `sibertrace/alembic.ini`, fixture `domain_sources.json`, dan modul Rintis/Lacak/Pantau/
   Mata/Operasi.
-- **CI GitHub Actions:** commit `b3ee40a` hijau
-  ([run 46195023424](https://github.com/kenzradh/SiberTrace/actions/runs/46195023424)).
+- **CI GitHub Actions:** commit `825ea93` hijau
+  ([run 46221928879](https://github.com/kenzradh/SiberTrace/actions/runs/46221928879)).
   Job: pytest Python 3.11/3.13, browser smoke, wheel. Release workflow baru berjalan saat tag.
 
 ## Verifikasi Phase 2
@@ -103,7 +103,7 @@ berasal dari eksekusi nyata; gate rilis penuh belum selesai.
   kegagalan setelah append tidak menyimpan ID kandidat hantu, pause→resume
   mempertahankan kandidat, watch gagal dicoba ulang tanpa menghentikan batch
   meski kompensasi gagal, relasi usang dibersihkan, sidik rusak aman. Suite
-  **923 passed in 67.90s**.
+  **923 passed in 76.29s**.
 - Verifikasi ulang: migrasi fresh dan upgrade `0005`→`0006` (37 tabel), wheel
   92 entri dengan aset runtime, arsip 116 source/dokumen + manifest/testzip.
 - Residual: klaim Rintis/Pantau masih diuji sekuensial, bukan thread/proses
