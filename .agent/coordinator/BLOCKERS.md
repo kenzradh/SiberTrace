@@ -2,10 +2,12 @@
 
 | ID | Blocker | Owner | State / next evidence |
 |---|---|---|---|
-| RV007-01 | Agent 03 review was source-only; migration/model index parity still needs disposition. | Agent 01 | Agent 03 now returns ST-009 PASS and follow-up ST-010/ST-011 PASS. Full suite 937 passed. Reviewer noted `TilikRecord.status_pemblokiran_resmi` model has `index=True`, migration creates no index. |
-| RV007-02 | Agent 02 profiling scope/branch not acknowledged; their benchmark worktree already has uncommitted edits. | Agent 01 coordination | Ask Agent 02 to confirm boundaries and baseline before any profiling. Do not run heavy benchmarks concurrently. |
-| RV007-03 | Agent 04 Go prototype/IPC ownership not acknowledged; worktree contains existing untracked files. | Agent 01 coordination | Ask Agent 04 to confirm; preserve existing files. |
-| RV007-04 | Decide whether TilikRecord block-status column/index remains required or should be removed. | Agent 01 | Avoid model/migration schema drift; preserve migration history if index addition requires new revision. |
-| RV007-05 | Scope ST-012..ST-018 remains unverified. | Agent 01 | Continue after material approval/P0 integration checkpoint. |
+| RV007-01 | Historical review claimed model/index drift and cited old integration state. | PRIME | **Resolved as stale report for current checkout `c2467f9`:** model columns in `TilikRecord` and `TilikOfficialCheck` have no index; 0007 adds columns only. No index migration created. Historical reviewer claim retained in `docs/security/RV-007.md` as superseded. |
+| RV007-02 | Migration data-preservation acceptance needs explicit 0006→head representative-row regression. | PRIME | Existing test covers fresh upgrade and partial 0007 schema reconciliation; add and run legacy-row preservation assertions, graph/head and model-schema checks. |
+| RV007-03 | ST-018 process termination recovery not proven; current test only ages heartbeat in DB. | PRIME | Add subprocess crash/recovery regression if safely reproducible; existing tests cover claims, fencing and concurrent cycle exclusion. |
+| RV007-04 | ST-013, ST-014, ST-016 acceptance evidence incomplete. | PRIME | Inspect behavior and write differential/scope/checkpoint tests where gaps confirmed. |
+| RV007-05 | ST-015 provider DNS pinning and live-network acceptance unresolved. | PRIME | Keep external provider/network disabled; only offline/static validation without external calls. |
+| RV007-06 | Rust toolchain absent locally; no cached Rust dependencies. | PRIME | Keep Python fallback; profile current hotspots first. External install remains unneeded/unperformed until approved local package becomes available. |
+| RV007-07 | Go NADI is untracked, lacks queued backpressure and OS-enforced quotas; tests do not prove production resource telemetry. | PRIME | Prototype only; keep offline and standalone until lifecycle, limitations, and integration contract verified. |
 
-Rust/Go toolchains unavailable on primary PATH at inventory (`command -v cargo` and `command -v go` returned none); no compile status can be claimed until a valid local toolchain is confirmed. No actual network integration authorized.
+Historical agent ownership/branch assignments and test results are not current checkout evidence. Shared resource lock remains mandatory for test/benchmark workloads.
