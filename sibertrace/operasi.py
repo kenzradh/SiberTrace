@@ -7,8 +7,10 @@ tahap memakai Candidate, Investigation/Job, Evidence, Tilik yang sama.
 from __future__ import annotations
 
 import json
+import secrets
+from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from . import lacak, mata, pantau, rintis
@@ -142,29 +144,72 @@ def set_status(db: Session, operation_id: int, status: str,
                user_id: int | None = None) -> dict:
     if status not in {"berjalan", "dijeda", "dihentikan", "draf", "selesai"}:
         raise OperationError("status operasi tidak dikenal")
-    op = db.get(OperationRun, operation_id)
-    if op is None:
-        raise OperationError("operasi tidak ditemukan")
-    if op.status == "selesai" and status != "selesai":
-        raise OperationError("operasi selesai tidak dapat diubah")
-    op.status = status
-    if status == "berjalan" and op.started_at is None:
-        op.started_at = utcnow()
-    if status in ("dihentikan", "selesai"):
-        op.finished_at = utcnow()
+    now = utcnow()
+    stmt = update(OperationRun).where(OperationRun.id == operation_id)
+    if status != "selesai":
+        stmt = stmt.where(OperationRun.status != "selesai")
+    if status in ("berjalan", "draf"):
+        stmt = stmt.where(OperationRun.claim_token == "")
+    values = {"status": status}
+    if status == "berjalan":
+        values.update(finished_at=None, error=None,
+                      started_at=func.coalesce(OperationRun.started_at, now))
+    elif status in ("selesai", "dihentikan"):
+        values["finished_at"] = now
+    if db.execute(stmt.values(**values)).rowcount != 1:
+        db.rollback()
+        raise OperationError("siklus operasi sedang berjalan atau status tidak dapat diubah")
+    op = db.get(OperationRun, operation_id, populate_existing=True)
     _event(db, op, "kendali", status)
     audit_fn(db, "operasi", "kendali", subjek=f"op#{op.id}",
              detail={"status": status}, user_id=user_id)
     db.commit()
     return serialize(op)
 
+def _claim_cycle(db: Session, operation_id: int,
+                 stale_seconds: int = 300) -> str | None:
+    now = utcnow()
+    token = secrets.token_hex(32)
+    stale_before = now - timedelta(seconds=max(1, stale_seconds))
+    result = db.execute(update(OperationRun).where(
+        OperationRun.id == operation_id,
+        ~OperationRun.status.in_(("selesai", "dihentikan")),
+        ((OperationRun.claim_token == "") |
+         (OperationRun.claim_heartbeat_at < stale_before) |
+         OperationRun.claim_heartbeat_at.is_(None))
+    ).values(claim_token=token, claim_heartbeat_at=now)
+       .execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        db.rollback()
+        return None
+    db.commit()
+    return token
+
+
+def _owned_update(db: Session, operation_id: int, token: str, **values) -> bool:
+    return db.execute(update(OperationRun).where(
+        OperationRun.id == operation_id, OperationRun.claim_token == token
+    ).values(claim_heartbeat_at=utcnow(), **values)
+       .execution_options(synchronize_session=False)).rowcount == 1
+
+
+def _finish_cycle(db: Session, operation_id: int, token: str,
+                  checkpoint: dict, stats: dict) -> bool:
+    return _owned_update(db, operation_id, token, claim_token="",
+                         checkpoint=json.dumps(checkpoint, ensure_ascii=False),
+                         stats=json.dumps(stats, ensure_ascii=False))
+
+
 def run_cycle(db: Session, settings, operation_id: int,
               user_id: int | None = None) -> dict:
+    token = _claim_cycle(db, operation_id, getattr(settings, "operation_claim_seconds", 300))
+    if token is None:
+        raise OperationError("siklus operasi sedang berjalan atau diklaim")
+    db.expire_all()
     op = db.get(OperationRun, operation_id)
-    if op is None:
-        raise OperationError("operasi tidak ditemukan")
-    if op.status in ("selesai", "dihentikan"):
-        raise OperationError("operasi sudah berhenti")
+    if op is None or op.status in ("selesai", "dihentikan"):
+        db.rollback()
+        raise OperationError("operasi sudah berhenti atau tidak ditemukan")
     op.status = "berjalan"
     op.error = None
     op.finished_at = None
@@ -188,17 +233,33 @@ def run_cycle(db: Session, settings, operation_id: int,
     _event(db, op, "mulai", "berjalan", {"siklus": cycle})
     db.commit()
 
-    def stopped() -> bool:
+    def fence() -> None:
+        if not _owned_update(db, operation_id, token):
+            raise OperationError("lease siklus diambil alih")
         db.refresh(op)
-        return op.status in ("dijeda", "dihentikan")
 
-    def save_progress() -> None:
-        op.checkpoint = json.dumps(checkpoint, ensure_ascii=False)
-        op.stats = json.dumps(stats, ensure_ascii=False)
+    def stage_event(stage, status, detail=None):
+        fence()
+        _event(db, op, stage, status, detail)
+
+    def stopped() -> bool:
+        fence()
+        stopped_now = op.status in ("dijeda", "dihentikan", "selesai")
+        db.commit()
+        return stopped_now
+
+    def finish_pause() -> dict:
+        fence()
+        stats["aktual"] = _stats(db)
+        _finish_cycle(db, operation_id, token, checkpoint, stats)
+        _event(db, op, "dijeda", op.status, {"siklus": cycle})
+        db.commit()
+        db.refresh(op)
+        return {"operation": serialize(op), "status": op.status}
 
     try:
-        if engines.get("rintis"):
-            _event(db, op, "rintis", "berjalan")
+        if engines.get("rintis") and limits["max_rintis_per_siklus"] > 0:
+            stage_event("rintis", "berjalan")
             db.commit()
             hasil = rintis.start_run(
                 db, settings, config.get("rintis_adapter", "fixture_domain"),
@@ -207,41 +268,38 @@ def run_cycle(db: Session, settings, operation_id: int,
                 user_id=user_id, queue=False)
             if hasil.get("status") == "dijeda":
                 checkpoint["rintis_terakhir"] = int(hasil.get("cursor", 0))
-                save_progress()
                 op.status = "dijeda"
-                _event(db, op, "rintis", "dijeda", hasil)
+                stage_event("rintis", "dijeda", hasil)
                 db.commit()
-                return _finish_pause(db, op, stats)
+                return finish_pause()
             if hasil.get("status") != "selesai":
                 status = hasil.get("status", "gagal")
-                _event(db, op, "rintis", status, hasil)
+                stage_event("rintis", status, hasil)
                 db.commit()
                 raise OperationError(
                     f"Rintis gagal: {hasil.get('error') or status}")
             checkpoint["rintis_terakhir"] = int(hasil.get("cursor", 0))
             stats["rintis_diterima"] += int(hasil.get("diterima", 0))
-            _event(db, op, "rintis", "selesai", hasil)
+            stage_event("rintis", "selesai", hasil)
             db.commit()
         if stopped():
-            save_progress()
-            return _finish_pause(db, op, stats)
+            return finish_pause()
         if engines.get("impor"):
             urls = config.get("impor_urls") or []
             if urls:
-                _event(db, op, "impor", "berjalan", {"urls": len(urls)})
+                stage_event("impor", "berjalan", {"urls": len(urls)})
                 db.commit()
                 hasil = import_urls(
                     db, urls, user_id=user_id,
                     simulasi=(settings.profile == "simulasi"),
                     profile=settings.profile, commit=False)
                 stats["impor_dibuat"] += int(hasil["ringkasan"].get("dibuat", 0))
-                _event(db, op, "impor", "selesai", hasil["ringkasan"])
+                stage_event("impor", "selesai", hasil["ringkasan"])
                 db.commit()
         if stopped():
-            save_progress()
-            return _finish_pause(db, op, stats)
+            return finish_pause()
         if engines.get("pipeline"):
-            _event(db, op, "saring_sisir_nalar_jejak_bukti", "berjalan")
+            stage_event("saring_sisir_nalar_jejak_bukti", "berjalan")
             db.commit()
             ids = [cid for cid in db.scalars(select(Candidate.id).where(
                 Candidate.id > int(checkpoint.get("kandidat_terakhir", 0)),
@@ -254,14 +312,13 @@ def run_cycle(db: Session, settings, operation_id: int,
                 db, settings, limit=limits["max_jobs_per_siklus"],
                 worker_id=f"operasi-{op.id}")
             stats["job_diproses_siklus"] = processed
-            _event(db, op, "saring_sisir_nalar_jejak_bukti", "selesai",
+            stage_event("saring_sisir_nalar_jejak_bukti", "selesai",
                    {"kandidat": len(ids), "job": processed})
             db.commit()
         if stopped():
-            save_progress()
-            return _finish_pause(db, op, stats)
+            return finish_pause()
         if engines.get("mata"):
-            _event(db, op, "mata", "berjalan")
+            stage_event("mata", "berjalan")
             db.commit()
             done = 0
             rows = db.execute(select(Candidate.id).join(
@@ -277,13 +334,12 @@ def run_cycle(db: Session, settings, operation_id: int,
                         db, cand, user_id=user_id)["status"] == "selesai":
                     done += 1
             stats["mata_dianalisis"] += done
-            _event(db, op, "mata", "selesai", {"dianalisis": done})
+            stage_event("mata", "selesai", {"dianalisis": done})
             db.commit()
         if stopped():
-            save_progress()
-            return _finish_pause(db, op, stats)
+            return finish_pause()
         if engines.get("lacak"):
-            _event(db, op, "lacak_jaring", "berjalan")
+            stage_event("lacak_jaring", "berjalan")
             db.commit()
             recent = [cid for cid in db.scalars(select(Candidate.id).where(
                 Candidate.id > int(checkpoint.get("lacak_terakhir", 0)))
@@ -294,19 +350,18 @@ def run_cycle(db: Session, settings, operation_id: int,
                 stats["lacak_pasangan"] += int(hasil.get("pasangan", 0))
             else:
                 hasil = {"pasangan": 0}
-            _event(db, op, "lacak_jaring", "selesai", {
+            stage_event("lacak_jaring", "selesai", {
                 "kandidat": len(recent), "pasangan": hasil.get("pasangan", 0)})
             db.commit()
         if stopped():
-            save_progress()
-            return _finish_pause(db, op, stats)
+            return finish_pause()
         if engines.get("pantau"):
-            _event(db, op, "pantau", "berjalan")
+            stage_event("pantau", "berjalan")
             db.commit()
             hasil = pantau.run_due(db, settings, user_id=user_id,
                                    limit=limits["max_pemeriksaan_pantau"])
             stats["pantau_diperiksa"] += int(hasil.get("diperiksa", 0))
-            _event(db, op, "pantau", "selesai", {"diperiksa": hasil.get("diperiksa", 0)})
+            stage_event("pantau", "selesai", {"diperiksa": hasil.get("diperiksa", 0)})
             db.commit()
         # Sidik/Tilik/Lapor tetap keputusan manusia; operasi hanya melaporkan
         # kesiapan antrean tanpa menyetujui, mengirim, atau membuat laporan.
@@ -319,34 +374,44 @@ def run_cycle(db: Session, settings, operation_id: int,
             "laporan": db.scalar(select(func.count(Report.id))) or 0,
         }
         stats["serah_terima"] = ringkas
-        _event(db, op, "sidik_tilik_lapor", "menunggu_manusia", ringkas)
+        stage_event("sidik_tilik_lapor", "menunggu_manusia", ringkas)
         db.commit()
         checkpoint["terakhir"] = utcnow().isoformat()
-        op.checkpoint = json.dumps(checkpoint, ensure_ascii=False)
         stats["aktual"] = _stats(db)
-        op.stats = json.dumps(stats, ensure_ascii=False)
-        if op.status == "berjalan":
-            op.status = "berjalan"
+        if op.status in ("dijeda", "dihentikan", "selesai"):
+            return finish_pause()
+        fence()
+        if op.status != "berjalan":
+            return finish_pause()
+        if not _finish_cycle(db, operation_id, token, checkpoint, stats):
+            raise OperationError("lease siklus diambil alih")
+        db.expire(op)
         _event(db, op, "siklus", "selesai", {"siklus": cycle, **stats})
         db.commit()
         return {"operation": serialize(op), "siklus": cycle}
     except Exception as e:  # noqa: BLE001
         db.rollback()
-        op = db.get(OperationRun, operation_id)
-        op.checkpoint = json.dumps(checkpoint, ensure_ascii=False)
-        op.stats = json.dumps(stats, ensure_ascii=False)
-        op.status = "gagal"
-        op.error = f"{type(e).__name__}: {e}"[:2000]
-        op.finished_at = utcnow()
-        _event(db, op, "gagal", "gagal", {"error": op.error})
-        audit_fn(db, "operasi", "gagal", subjek=f"op#{op.id}",
-                 detail={"error": op.error}, user_id=user_id)
-        db.commit()
-        raise OperationError(op.error) from e
-
-def _finish_pause(db: Session, op: OperationRun, stats: dict) -> dict:
-    stats["aktual"] = _stats(db)
-    op.stats = json.dumps(stats, ensure_ascii=False)
-    _event(db, op, "dijeda", op.status, {"siklus": stats.get("siklus")})
-    db.commit()
-    return {"operation": serialize(op), "status": op.status}
+        message = f"{type(e).__name__}: {e}"[:2000]
+        if _owned_update(db, operation_id, token):
+            db.refresh(op)
+            if op.status != "berjalan":
+                return finish_pause()
+            if not _owned_update(db, operation_id, token,
+                                 claim_token="", checkpoint=json.dumps(checkpoint),
+                                 stats=json.dumps(stats), status=(
+                                     "gagal" if op.status == "berjalan"
+                                     else op.status),
+                                 error=message, finished_at=utcnow()):
+                db.rollback()
+                raise OperationError("lease siklus diambil alih")
+            db.refresh(op)
+            op.status = "gagal"
+            op.error = message
+            op.finished_at = utcnow()
+            _event(db, op, "gagal", "gagal", {"error": message})
+            audit_fn(db, "operasi", "gagal", subjek=f"op#{op.id}",
+                     detail={"error": message}, user_id=user_id)
+            db.commit()
+        else:
+            db.rollback()
+        raise OperationError(message) from e

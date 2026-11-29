@@ -737,6 +737,8 @@ class OperationRun(Base):
     checkpoint: Mapped[str] = mapped_column(Text, default="{}")
     stats: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    claim_token: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    claim_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
