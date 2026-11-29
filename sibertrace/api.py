@@ -97,10 +97,11 @@ def login(request: Request, payload: dict, db: Session = Depends(get_db)):
     states = list(db.scalars(select(LoginAttemptState).where(
         LoginAttemptState.username == username)))
     state = next((attempt for attempt in states if attempt.ip == ip), None)
-    if state is not None and state.locked_until is not None and state.locked_until > now:
-        _reject_login(db, username, ip)
 
     if not ok:
+        if any(attempt.locked_until is not None and attempt.locked_until > now
+               for attempt in states):
+            _reject_login(db, username, ip)
         if state is None:
             if len(states) >= LOGIN_LOCKOUT_MAX_SOURCES:
                 evictable = [attempt for attempt in states
@@ -123,8 +124,8 @@ def login(request: Request, payload: dict, db: Session = Depends(get_db)):
                 state.locked_until = now + window
         _reject_login(db, username, ip)
 
-    if state is not None:
-        db.delete(state)
+    for attempt in states:
+        db.delete(attempt)
     from .models import Session as SessionRow
     old = db.scalar(select(SessionRow).where(SessionRow.user_id == user.id))
     if old is not None:

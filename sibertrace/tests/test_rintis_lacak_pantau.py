@@ -133,6 +133,99 @@ def test_rintis_sumber_publik_terkunci_dan_path_dibatasi(env):
             rintis.RintisRun.adapter == "public_mirror")) is None
 
 
+def test_backfill_izin_sumber_lama(env):
+    import json
+    from sibertrace.models import SystemSetting
+
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        source = db.query(Source).filter_by(slug="rintis_public").one()
+        source.enabled = False
+        setting = db.get(SystemSetting, "rintis.sumber")
+        setting.value = json.dumps({
+            "public_mirror": {"allowed": True, "verified": True,
+                              "license": "Izin fixture terdokumentasi"}
+        })
+        db.commit()
+        assert rintis.reconcile_sources(db) == 1
+        db.refresh(source)
+        assert source.enabled is True
+        assert source.tanggal_periksa_ketentuan is not None
+        assert source.ketentuan == "Izin fixture terdokumentasi"
+
+
+def test_backfill_tidak_mengaktifkan_tanpa_izin(env):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        source = db.query(Source).filter_by(slug="rintis_public").one()
+        source.enabled = False
+        db.commit()
+        assert rintis.reconcile_sources(db) == 0
+        db.refresh(source)
+        assert source.enabled is False
+
+
+def test_rintis_run_mati_dipulihkan_dan_bisa_dilanjutkan(env):
+    import json
+    from datetime import timedelta
+
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        run = RintisRun(adapter="fixture_domain", mode="simulasi",
+                        status="berjalan", params=json.dumps({"max": 3}),
+                        cursor=1, total=3)
+        db.add(run)
+        db.commit()
+        run_id = run.id
+        run.heartbeat_at = utcnow() - timedelta(
+            seconds=settings.rintis_stale_seconds + 1)
+        db.commit()
+        assert rintis.recover_stale_runs(
+            db, stale_seconds=settings.rintis_stale_seconds) == 1
+        db.refresh(run)
+        assert run.status == "gagal"
+        assert "terhenti" in run.error
+        assert run.cursor == 1
+        resumed = rintis.start_run(db, settings, resume_run_id=run_id, queue=False)
+        assert resumed["status"] == "selesai"
+        assert resumed["cursor"] == 3
+
+
+def test_rintis_run_baru_tidak_dipulihkan(env):
+    import json
+
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        run = RintisRun(adapter="fixture_domain", mode="simulasi",
+                        status="berjalan", params=json.dumps({"max": 1}))
+        db.add(run)
+        db.commit()
+        assert rintis.recover_stale_runs(
+            db, stale_seconds=settings.rintis_stale_seconds) == 0
+        db.refresh(run)
+        assert run.status == "berjalan"
+
+
+def test_lacak_tidak_melewati_batas_parameter_sqlite(env):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        candidate, _ = _add_candidate(db, "sqlite-batch-check.example")
+        blocked = set(range(candidate.id + 1, candidate.id + 33_001))
+        profiles = lacak._profiles(db, [candidate], blocked)
+        rows = list(lacak._candidate_batches(db, blocked, None))
+        assert candidate.id in profiles
+        assert any(row.id == candidate.id for batch in rows for row in batch)
+
+
+def test_lacak_hasil_sama_dengan_set_blokir_kecil(env):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        candidate, _ = _add_candidate(db, "sqlite-small-block.example")
+        assert [row.id for batch in lacak._candidate_batches(db, set(), None)
+                for row in batch] == [row.id for batch in lacak._candidate_batches(
+                    db, {candidate.id + 1}, None) for row in batch]
+
+
 def test_rintis_public_mirror_izin_membuka_sumber_dan_kuota(env):
     settings, app, client = env
     mirror = Path(settings.data_dir) / "rintis_mirror.json"

@@ -67,3 +67,35 @@ def test_budget_closes_connection_after_reservation(tmp_path, monkeypatch):
 def test_budget_invalid_inputs_rejected(tmp_path, amount, limit):
     with pytest.raises(ValueError):
         reserve_daily_tokens(tmp_path / "budget.sqlite3", amount=amount, limit=limit)
+
+
+def test_budget_scope_terpisah(tmp_path):
+    from sibertrace.ai_budget import usage_today
+
+    path = tmp_path / "budget.sqlite3"
+    assert reserve_daily_tokens(path, amount=5, limit=5, scope="provider:a") == 5
+    assert reserve_daily_tokens(path, amount=5, limit=5, scope="provider:b") == 5
+    assert reserve_daily_tokens(path, amount=5, limit=10) == 5
+    assert usage_today(path, ("global", "provider:a", "provider:b")) == {
+        "global": 5, "provider:a": 5, "provider:b": 5}
+
+
+def test_budget_ledger_lama_migrasi_ke_global(tmp_path):
+    from sibertrace.ai_budget import usage_today
+
+    path = tmp_path / "budget.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE daily_budget (day TEXT PRIMARY KEY, charged INTEGER NOT NULL)")
+        db.execute("INSERT INTO daily_budget VALUES (date('now'), 7)")
+    assert usage_today(path, ("global",)) == {"global": 7}
+    assert reserve_daily_tokens(path, amount=2, limit=10) == 9
+
+
+def test_budget_reserve_many_atomik(tmp_path):
+    from sibertrace.ai_budget import reserve_many, usage_today
+
+    path = tmp_path / "budget.sqlite3"
+    assert reserve_daily_tokens(path, amount=9, limit=10, scope="provider:a") == 9
+    before = usage_today(path, ("global", "provider:a"))
+    assert reserve_many(path, [("global", 2, 10), ("provider:a", 2, 10)]) is None
+    assert usage_today(path, ("global", "provider:a")) == before

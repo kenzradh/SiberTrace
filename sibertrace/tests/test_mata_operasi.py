@@ -101,6 +101,17 @@ def test_mata_payload_besar_hash_sesuai_konten_tersimpan(env):
         assert hashlib.sha256(stored).hexdigest() == evidence.hash_sha256
 
 
+def test_mata_payload_di_atas_batas_diringkas_valid_dan_tidak_lengkap():
+    data = {"judul": "J" * 400000, "heading": ["H" * 1000] * 100,
+            "gambar": ["G" * 1000] * 100, "warna": ["#fff"],
+            "teks": "T" * 400000, "sidik_visual": "0" * 16,
+            "ocr": {"tersedia": False, "alasan": "terkunci"}}
+    payload, dipotong = mata._bounded_payload(data)
+    assert dipotong is True
+    assert len(payload.encode()) <= mata.PAYLOAD_LIMIT
+    assert json.loads(payload)["sidik_visual"] == data["sidik_visual"]
+
+
 def test_mata_tidak_menganggap_bukti_lama_terpotong_idempoten(env):
     _, app, _ = env
     with app.state.session_factory() as db:

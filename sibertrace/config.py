@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     pipeline_version: int = 1
     retry_backoff_s: float = 1.0
     job_lease_seconds: int = 180
+    rintis_stale_seconds: int = 300
     max_text_chars: int = 200_000
 
     # AI

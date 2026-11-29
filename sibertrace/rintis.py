@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -152,6 +152,41 @@ def permission_for(db: Session, adapter: str) -> dict:
     item = raw.get(adapter)
     return item if isinstance(item, dict) else {"allowed": False, "verified": False}
 
+
+def reconcile_sources(db: Session) -> int:
+    """Backfill source rows only from explicit, verified permission records."""
+    settings = _setting_json(db, "rintis.sumber", {})
+    changed = 0
+    for adapter, slug in (("public_mirror", "rintis_public"),
+                          ("fixture_domain", "rintis_fixture")):
+        permission = settings.get(adapter)
+        if (not isinstance(permission, dict) or permission.get("allowed") is not True
+                or permission.get("verified") is not True):
+            continue
+        license_text = str(permission.get("license") or "").strip()
+        if not license_text:
+            continue
+        source = db.scalar(select(Source).where(Source.slug == slug))
+        if source is None:
+            info = ADAPTER_INFO[adapter]
+            source = Source(slug=slug, nama=info.nama, jenis=info.jenis, enabled=False)
+            db.add(source)
+            db.flush()
+        note = str(permission.get("catatan") or permission.get("note") or "").strip()
+        terms = (license_text + (" — " + note if note else ""))[:2000]
+        newly_enabled = not source.enabled
+        if newly_enabled or not source.tanggal_periksa_ketentuan or source.ketentuan != terms:
+            source.enabled = True
+            source.tanggal_periksa_ketentuan = source.tanggal_periksa_ketentuan or utcnow()
+            source.ketentuan = terms
+            if newly_enabled:
+                audit_fn(db, "rintis", "rekonsiliasi_izin_sumber", subjek=slug,
+                         detail={"enabled": True})
+            changed += 1
+    if changed:
+        db.commit()
+    return changed
+
 def adapter_for(db: Session, slug: str, params: dict,
                 base_dir: str | None = None) -> DomainAdapter:
     if slug not in ADAPTER_INFO:
@@ -221,6 +256,7 @@ def _run_json(run: RintisRun) -> dict:
         return {}
 
 def _write_checkpoint(run: RintisRun) -> None:
+    run.heartbeat_at = utcnow()
     run.checkpoint = json.dumps({
         "cursor": run.cursor, "total": run.total, "diterima": run.diterima,
         "ditolak": run.ditolak, "duplikat": run.duplikat,
@@ -346,6 +382,7 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
         diterima_sebelum = list(accepted_ids)
         try:
             host = _clean_host(seed.host)
+            run.heartbeat_at = utcnow()
             run.cursor = index + 1
             if host is None:
                 run.ditolak += 1
@@ -438,9 +475,28 @@ def _claim_resume(db: Session, run_id: int, user_id: int | None) -> bool:
     db.commit()
     return True
 
+
+def recover_stale_runs(db: Session, *, now: datetime | None = None,
+                       stale_seconds: int | None = None) -> int:
+    """Mark dead runs failed, preserving checkpoint for explicit resume."""
+    now = now or utcnow()
+    stale_seconds = 300 if stale_seconds is None else stale_seconds
+    if type(stale_seconds) is not int or stale_seconds <= 0:
+        raise ValueError("rintis_stale_seconds harus bilangan positif")
+    result = db.execute(update(RintisRun).where(
+        RintisRun.status == "berjalan",
+        (RintisRun.heartbeat_at.is_(None)
+         | (RintisRun.heartbeat_at < now - timedelta(seconds=stale_seconds)))
+    ).values(status="gagal", error="run terhenti; dilanjutkan manual",
+             finished_at=now).execution_options(synchronize_session=False))
+    db.commit()
+    return int(result.rowcount or 0)
+
 def start_run(db: Session, settings, adapter_slug: str = "fixture_domain",
               params: dict | None = None, user_id: int | None = None,
               queue: bool = True, resume_run_id: int | None = None) -> dict:
+    recover_stale_runs(db, stale_seconds=settings.rintis_stale_seconds)
+    reconcile_sources(db)
     if resume_run_id is not None:
         run = db.get(RintisRun, resume_run_id)
         if run is None:
@@ -523,7 +579,10 @@ def list_domains(db: Session, page: int = 1, per_page: int = 50,
                       .offset((page - 1) * per_page).limit(per_page)).all()
     return {"total": total, "page": page, "items": [serialize_domain(d) for d in rows]}
 
-def list_runs(db: Session, page: int = 1, per_page: int = 25) -> dict:
+def list_runs(db: Session, page: int = 1, per_page: int = 25,
+              settings=None) -> dict:
+    if settings is not None:
+        recover_stale_runs(db, stale_seconds=settings.rintis_stale_seconds)
     query = select(RintisRun).order_by(RintisRun.id.desc())
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     page = max(1, page)

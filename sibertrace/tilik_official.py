@@ -11,7 +11,7 @@ import io
 import json
 from urllib.parse import quote
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,33 @@ VALID_BLOCK = {"belum_diketahui", "diblokir", "tidak_diblokir"}
 
 class OfficialError(ValueError):
     pass
+
+
+def latest_block_statuses(db: Session,
+                          candidate_id: int | None = None) -> dict[int, str]:
+    """Resolve latest explicit block status, ignoring unknown observations."""
+    stmt = select(TilikOfficialCheck).where(
+        TilikOfficialCheck.status_pemblokiran_resmi.in_(
+            ("diblokir", "tidak_diblokir"))).order_by(TilikOfficialCheck.id)
+    if candidate_id is not None:
+        rec_ids = select(TilikRecord.id).where(TilikRecord.candidate_id == candidate_id)
+        stmt = stmt.where(or_(TilikOfficialCheck.candidate_id == candidate_id,
+                              TilikOfficialCheck.tilik_id.in_(rec_ids)))
+    out: dict[int, str] = {}
+    for check in db.scalars(stmt).all():
+        cid = check.candidate_id
+        if cid is None and check.tilik_id is not None:
+            record = db.get(TilikRecord, check.tilik_id)
+            cid = record.candidate_id if record is not None else None
+        if cid is not None:
+            out[cid] = check.status_pemblokiran_resmi
+    return out
+
+
+def resolve_block_status(db: Session, candidate_id: int | None) -> str:
+    if candidate_id is None:
+        return "belum_diketahui"
+    return latest_block_statuses(db, candidate_id).get(candidate_id, "belum_diketahui")
 
 
 def _setting(db: Session, key: str, default: dict) -> dict:

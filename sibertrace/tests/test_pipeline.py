@@ -318,6 +318,32 @@ def test_ai_route_fallback_on_provider_error(env, monkeypatch):
     assert analysis.status == "sukses"
 
 
+def test_pipeline_provider_budget_menolak_reservasi(env, monkeypatch):
+    from sibertrace import ai, pipeline
+    from sibertrace.models import AIAnalysis, AIProvider
+
+    settings, db = env
+    cid = _seed_one(db, settings)
+    cand = db.get(Candidate, cid)
+    cand.simulasi = False
+    pipeline._upsert_scan(db, cand, "sisir", {"teks": "fixture", "status": 200})
+    provider = db.query(AIProvider).filter_by(slug="echo").one()
+    provider.enabled = provider.available = True
+    provider.budget_daily_tokens = 1
+    db.get(SystemSetting, "ai.provider").value = "echo"
+    settings.ai_min_deterministic_score = 0
+    settings.ai_max_deterministic_score = 100
+    settings.ai_daily_token_budget = 1_000_000
+    calls = []
+    monkeypatch.setattr(ai, "provider_from_row",
+                        lambda *args: calls.append(args) or None)
+    pipeline.run_nalar(db, cand, None, settings, {})
+    analysis = db.query(AIAnalysis).filter_by(candidate_id=cid).one()
+    assert calls == []
+    assert analysis.status == "diabaikan"
+    assert "anggaran harian provider" in analysis.alasan
+
+
 def test_ai_reservation_does_not_double_charge_reported_usage(env):
     from sibertrace import pipeline
     from sibertrace.models import AIProvider, AIAnalysis

@@ -1,7 +1,7 @@
 # Hasil Pengujian — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. Suite gabungan Phase 1 + snapshot Rintis/Lacak/Pantau/Operasi:
-**923 passed in 76.29s** (Python 3.14 lokal, run aktual, bukan penjumlahan laporan agent).
+**998 passed** (Python 3.14 lokal; run aktual, bukan penjumlahan laporan agent).
 Review independen commit `86cb036` selesai (RV-006: tanpa Critical/High, enam Medium dan
 enam Low); verifikasi ulang independen pada `0d4175f` menyatakan F1–F6 `VERIFIED`. Review
 lanjutan snapshot Rintis/Lacak/Pantau/Operasi menemukan atomisitas item Rintis, pause,
@@ -20,16 +20,13 @@ berasal dari eksekusi nyata; gate rilis penuh belum selesai.
   satu pemenang; kirim laporan bersamaan 200/409; kirim vs tutup konsisten tanpa partial send.
 - Izin mode nyata wajib `expires_at` belum lewat dan `scope` mode target (atau `semua`);
   timestamp izin masa depan ditolak.
-- Browser E2E Chromium nyata dalam bwrap `--unshare-all`: impor fixture duplikat → detail
-  investigasi/risk/evidence → klaim → tiga transisi review → persetujuan → draf laporan →
-  ekspor JSON. Probe eksternal `NETWORK_BLOCKED`, loopback hidup. Login, 12 rute, AI mock,
-  kunci Tilik, dan payload HTML literal PASS. Ini bukan bukti deployment proxy/HTTPS nyata.
-- **Migrasi fresh:** `alembic upgrade head` mencapai `0006_tilik_official_ref_unique`,
-  **37 tabel**, termasuk 11 tabel baru Rintis/Lacak/Pantau/Operasi; upgrade `0005`→`0006`
-  juga diuji.
-- **Wheel:** `pip wheel . --no-deps` berhasil; 92 entri memuat `frontend/`,
-  `sibertrace/alembic.ini`, fixture `domain_sources.json`, dan modul Rintis/Lacak/Pantau/
-  Mata/Operasi.
+- Browser E2E Chromium: impor kandidat baru → pipeline → review → draf → ekspor PASS;
+  login, 12 rute, AI provider mock, kunci Tilik, payload DOM literal PASS. Ini bukan bukti
+  deployment proxy/HTTPS nyata.
+- **Migrasi fresh:** mencapai `0010_rintis_run_heartbeat`; auth/migration regression lulus.
+- **Wheel:** build + install terisolasi lulus; 105 entri memuat frontend, Alembic,
+  migration `0010`, dan `sibertrace/ai_budget.py`. SHA-256:
+  `14eb1bab92d966f85d99b62f01c2a9c9c34f1cb8c3ad37cf4e109c1d9ee5cf75`.
 - **CI GitHub Actions:** commit `825ea93` hijau
   ([run 46221928879](https://github.com/kenzradh/SiberTrace/actions/runs/46221928879)).
   Job: pytest Python 3.11/3.13, browser smoke, wheel. Release workflow baru berjalan saat tag.
@@ -47,8 +44,8 @@ berasal dari eksekusi nyata; gate rilis penuh belum selesai.
   jaringan, dan kill switch.
 - Operasi memakai satu bank kandidat yang sama. Siklus berhenti di serah terima manusia:
   `sidik_tilik_lapor` hanya menghitung kesiapan, tidak menyetujui, mengirim, atau membuat laporan.
-- Migrasi fresh mencapai `0006_tilik_official_ref_unique`, **37 tabel**, termasuk 11 tabel
-  baru Rintis/Lacak/Pantau/Operasi. Diverifikasi ulang pada tree gabungan.
+- Migrasi fresh kini mencapai `0010_rintis_run_heartbeat`; migrasi `0005`→`0006`
+  tetap diuji untuk kompatibilitas lineage PRIME.
 - Audit Phase 2 menutup empat celah dengan regresi: item Rintis yang gagal menandai run
   `gagal` dan cursor dapat dilanjutkan; resume Rintis memakai klaim CAS sehingga dua
   pemanggil tidak memproses run yang sama; `run_due` Pantau mengklaim `next_check_at`
@@ -103,12 +100,12 @@ berasal dari eksekusi nyata; gate rilis penuh belum selesai.
   kegagalan setelah append tidak menyimpan ID kandidat hantu, pause→resume
   mempertahankan kandidat, watch gagal dicoba ulang tanpa menghentikan batch
   meski kompensasi gagal, relasi usang dibersihkan, sidik rusak aman. Suite
-  **923 passed in 76.29s**.
-- Verifikasi ulang: migrasi fresh dan upgrade `0005`→`0006` (37 tabel), wheel
-  92 entri dengan aset runtime, arsip 116 source/dokumen + manifest/testzip.
+  Suite gabungan saat ini **998 passed**.
+- Verifikasi ulang: migrasi fresh mencapai `0010`, wheel 105 entri dengan aset runtime,
+  arsip 116 source/dokumen + manifest/testzip.
 - Residual: klaim Rintis/Pantau masih diuji sekuensial, bukan thread/proses
-  nyata; proses yang mati di tengah run `berjalan` belum diuji; data/sumber/
-  provider nyata tetap terkunci.
+  nyata; heartbeat lintas host belum diuji; data/sumber/provider nyata tetap
+  terkunci. Stale run Rintis kini diuji pulih menjadi `gagal` lalu resume eksplisit.
 
 ## Verifikasi pendukung
 
@@ -118,15 +115,15 @@ berasal dari eksekusi nyata; gate rilis penuh belum selesai.
   penolakan baris tanpa status eksplisit, status resmi yang sudah diketahui tidak diturunkan,
   pemisahan simulasi, pencabutan persetujuan saat bukti berubah, cadangan yang tidak otomatis
   menyetujui review, dan penolakan simulator menulis DB yang sudah ada.
-- Pusat AI: 33 tes terkumpul; mock/offline lulus. Routing tugas dengan primary/fallback,
+- Pusat AI: mock/offline lulus. Routing tugas dengan primary/fallback,
   health, katalog mock, impor model, Playground, bandingkan, estimasi biaya, kunci Fernet,
   model aktif tanpa restart, dan redaksi error. Provider nyata 9Router/DeepSeek/Ollama belum
-  diuji; budget per provider disimpan tetapi belum menjadi penegak terpisah.
+  diuji; budget harian provider kini ditegakkan bersama budget global secara atomik.
 - Budget: spawn empat proses, dua belas reservasi; tepat tiga reservasi 30 diterima pada cap
   100. Profil berbeda memakai ledger berbeda; ledger korup ditolak sebelum target ditulis.
 - Fencing kirim: perubahan expiry setelah validasi menghasilkan 409 tanpa perubahan kandidat.
-- Packaging: wheel memuat frontend, `alembic.ini`, dan fixture. Build wheel dan smoke dari
-  wheel tanpa bind source asli: migrasi/seed, health, HTML/JS PASS.
+- Packaging: wheel build/install terisolasi; 105 entri memuat frontend, `alembic.ini`,
+  fixture, migration `0010`, dan ledger budget. Smoke aplikasi dari wheel belum dijalankan.
 - Benchmark offline: TP11 FP0 TN10 FN0, precision/recall/F1 1.0, FPR/FNR 0; dedup 1, rerun
   konsisten; 0,82 s, RSS 111,1 MB, AI none. Dataset tuning, bukan pristine holdout.
 - Skala impor/API 100–100k kandidat: impor 0,16/1,75/17,17/168,12 s; impor ulang
@@ -139,8 +136,8 @@ berasal dari eksekusi nyata; gate rilis penuh belum selesai.
 - Arsip audit `dist/sibertrace-audit-v0.2.0.zip`: 116 source/dokumen, 117 entri
   termasuk manifest dan penanda snapshot; manifest SHA256 per file dan `testzip`
   terverifikasi; pemindaian pola kredensial tidak menemukan kecocokan.
-- Migrasi fresh, wheel, dan smoke browser dijalankan ulang pada CI commit final;
-  angka lokal di atas adalah eksekusi suite sebelum commit dokumentasi.
+- CI untuk tree kerja belum tersedia. Angka di atas berasal dari run lokal; tidak ada
+  commit, push, merge, atau release.
 
 ## Bukti sebelum/sesudah
 
@@ -168,7 +165,8 @@ bukti seluruh tes terbaru dijalankan tanpa hasil suite di atas.
 1. Sisa Low: backfill izin `rintis_public` lama, oracle F10, batas bind F6, F7/F9.
 2. Sumber publik Rintis, crawling nyata, provider AI 9Router/DeepSeek/Ollama,
    OCR, dan Netra tetap terkunci/belum diuji.
-3. Budget per provider belum ditegakkan terpisah dari anggaran global.
+3. Batas bulanan provider masih konfigurasi saja; budget harian provider dan global
+   sudah ditegakkan melalui reservasi atomik.
 4. Pemecahan penuh `tilik.py` menjadi paket belum dilakukan.
 5. Breaker jaringan dan heartbeat lintas host/NFS; reset operasional breaker.
 6. Deployment proxy/HTTPS final belum diuji.

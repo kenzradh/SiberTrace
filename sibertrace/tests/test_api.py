@@ -149,7 +149,7 @@ def test_overlong_username_cannot_alias_existing_account(app_client):
 SAME_ORIGIN = {"Origin": "http://testserver"}
 
 
-def test_login_lockout_is_durable_per_username_and_source_ip(app_client, monkeypatch):
+def test_login_lockout_durable_per_account_and_correct_password_recovers(app_client, monkeypatch):
     import sqlite3
     from fastapi.testclient import TestClient
     from sqlalchemy import select
@@ -164,45 +164,28 @@ def test_login_lockout_is_durable_per_username_and_source_ip(app_client, monkeyp
         for _ in range(2):
             assert client.post("/api/auth/login", headers=SAME_ORIGIN, json={
                 "username": "admin", "password": "incorrect"}).status_code == 401
-        blocked = client.post("/api/auth/login", headers=SAME_ORIGIN, json={
-            "username": "admin", "password": password})
-        assert blocked.status_code == 401
-        assert blocked.json() == {"detail": "Nama pengguna atau kata sandi salah"}
 
-    # Lockout is scoped to the source address: another host cannot inherit it
-    # and cannot lock the account out for everyone.
     with TestClient(app, client=("198.51.100.42", 12345)) as other_client:
-        assert other_client.post("/api/auth/login", headers=SAME_ORIGIN, json={
+        wrong = other_client.post("/api/auth/login", headers=SAME_ORIGIN, json={
+            "username": "admin", "password": "incorrect"})
+        assert wrong.status_code == 401
+        with sqlite3.connect(settings.db_path) as db:
+            assert db.execute(
+                "SELECT COUNT(*) FROM login_attempts WHERE username='admin'").fetchone()[0] == 1
+    with TestClient(app, client=("203.0.113.77", 12345)) as third_client:
+        assert third_client.post("/api/auth/login", headers=SAME_ORIGIN, json={
+            "username": "admin", "password": "incorrect"}).status_code == 401
+        with sqlite3.connect(settings.db_path) as db:
+            assert db.execute(
+                "SELECT COUNT(*) FROM login_attempts WHERE username='admin'").fetchone()[0] == 1
+        assert third_client.post("/api/auth/login", headers=SAME_ORIGIN, json={
             "username": "admin", "password": password}).status_code == 200
 
     with app.state.session_factory() as db:
         assert db.scalar(select(User).where(User.username == "admin")).check_password(password)
     with sqlite3.connect(settings.db_path) as db:
-        failures, locked_until = db.execute(
-            "SELECT failures, locked_until FROM login_attempts "
-            "WHERE username='admin' AND ip='testclient'").fetchone()
-        assert failures == 2
-        assert datetime.fromisoformat(locked_until) > utcnow()
-
-    restarted_app = __import__("sibertrace.app", fromlist=["create_app"]).create_app(
-        settings, run_seed=True)
-    with TestClient(restarted_app) as client:
-        blocked = client.post("/api/auth/login", headers=SAME_ORIGIN, json={
-            "username": "admin", "password": password})
-        assert blocked.status_code == 401
-        assert blocked.json() == {"detail": "Nama pengguna atau kata sandi salah"}
-
-    with sqlite3.connect(settings.db_path) as db:
-        db.execute("UPDATE login_attempts SET locked_until=? "
-                   "WHERE username='admin' AND ip='testclient'",
-                   ((utcnow() - timedelta(seconds=1)).isoformat(sep=" "),))
-        db.commit()
-    with TestClient(restarted_app) as client:
-        assert client.post("/api/auth/login", headers=SAME_ORIGIN, json={
-            "username": "admin", "password": password}).status_code == 200
-    with sqlite3.connect(settings.db_path) as db:
         assert db.execute(
-            "SELECT 1 FROM login_attempts WHERE username='admin'").fetchone() is None
+            "SELECT COUNT(*) FROM login_attempts WHERE username='admin'").fetchone()[0] == 0
 
 
 def test_lockout_window_expires_without_manual_cleanup(app_client, monkeypatch):

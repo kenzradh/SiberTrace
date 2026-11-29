@@ -33,22 +33,8 @@ def _json(raw: str | None, default):
     return value if isinstance(value, type(default)) else default
 
 def official_block_status(db: Session, candidate_id: int | None) -> str:
-    if candidate_id is None:
-        return "belum_diketahui"
-    row = db.scalar(select(TilikOfficialCheck).outerjoin(
-        TilikRecord, TilikRecord.id == TilikOfficialCheck.tilik_id).where(
-        func.coalesce(TilikOfficialCheck.candidate_id,
-                      TilikRecord.candidate_id) == candidate_id,
-        TilikOfficialCheck.status_pemblokiran_resmi.in_(
-            ("diblokir", "tidak_diblokir")))
-        .order_by(TilikOfficialCheck.id.desc()))
-    if row is None:
-        return "belum_diketahui"
-    if row.status_pemblokiran_resmi == "diblokir":
-        return "diblokir"
-    if row.status_pemblokiran_resmi == "tidak_diblokir":
-        return "tidak_diblokir"
-    return row.status_pemblokiran_resmi
+    from .tilik_official import resolve_block_status
+    return resolve_block_status(db, candidate_id)
 
 def _latest_risk(db: Session, cid: int) -> float:
     from .models import RiskScore

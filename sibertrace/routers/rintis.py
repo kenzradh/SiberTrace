@@ -43,9 +43,10 @@ def domains(q: str = "", status: str | None = None, page: int = 1,
     return rintis.list_domains(db, page=page, per_page=per_page, q=q, status=status)
 
 @router.get("/runs")
-def runs(page: int = 1, per_page: int = 25, db: Session = Depends(get_db),
+def runs(request: Request, page: int = 1, per_page: int = 25, db: Session = Depends(get_db),
          user: User = Depends(require_perm("rintis:read"))):
-    return rintis.list_runs(db, page=page, per_page=per_page)
+    return rintis.list_runs(db, page=page, per_page=per_page,
+                            settings=request.app.state.settings)
 
 @router.get("/riwayat")
 def riwayat(domain_id: int | None = None, run_id: int | None = None,

@@ -94,12 +94,14 @@ def create_app(settings: Settings | None = None, run_seed: bool = True) -> FastA
         db = session_factory()
         try:
             from .pipeline import recover_orphans
+            from . import rintis
             from .seed import seed
             recovered = recover_orphans(
                 db, heartbeat_dir=Path(settings.data_dir) / "heartbeats",
                 lease_s=settings.job_lease_seconds)
             seeded = seed(db, settings) if run_seed else {"status": "lewati"}
-            if recovered or seeded.get("status") == "diisi":
+            reconciled = rintis.reconcile_sources(db)
+            if recovered or reconciled or seeded.get("status") == "diisi":
                 db.commit()
         finally:
             db.close()

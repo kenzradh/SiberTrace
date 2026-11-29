@@ -1,10 +1,10 @@
 # Progres — SiberTrace v0.2
 
 Pembaruan **2026-11-29**. **Phase 1 stabil; belum competition-ready penuh.** Suite
-gabungan **923 passed in 76.29s** (Python 3.14 lokal), bukan penjumlahan tes
-paralel. CI hijau `825ea93` (run `46221928879`). Browser E2E Chromium offline
-impor duplikat + buka kandidat terinvestigasi → review → ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh
-ke `0006_tilik_official_ref_unique` terverifikasi 37 tabel. Review independen
+tree kerja **998 passed** (Python 3.14 lokal), bukan penjumlahan tes paralel. CI tree
+kerja belum tersedia. Browser E2E Chromium offline impor kandidat baru → pipeline →
+review → draf → ekspor PASS; smoke 12 rute ikut lulus. Migrasi fresh ke
+`0010_rintis_run_heartbeat` lulus. Review independen
 commit `86cb036` selesai (RV-006); verifikasi ulang pada `0d4175f` menyatakan
 F1–F6 `VERIFIED`. Review lanjutan snapshot Rintis/Lacak/Pantau/Operasi
 menemukan atomisitas item, pause, kegagalan Pantau, dan relasi usang; semuanya
@@ -35,8 +35,8 @@ diperbaiki dengan regresi. Detail status dan residual ada di
   manusia.
 - Mata menganalisis struktur HTML; OCR piksel terkunci.
 - Pusat AI mock/offline menyediakan routing per tugas, fallback, health,
-  Playground, bandingkan, dan estimasi biaya. 9Router/DeepSeek/Ollama nyata
-  belum diuji; budget per provider belum ditegakkan terpisah.
+  Playground, bandingkan, estimasi biaya, dan reservasi budget harian global + provider
+  secara atomik. 9Router/DeepSeek/Ollama nyata belum diuji.
 - Tilik tetap lapisan dedup/prioritas/antrean/pengiriman manual. Dedupe memakai
   query terindeks + proyeksi kolom; sidik konten disimpan setelah Sisir.
 - Benchmark 100k: dedupe 0,300 s (sebelum 3,327 s), korelasi 6,695 s, 18.000

@@ -25,6 +25,7 @@ from .models import (Candidate, Domain, DomainFact, Evidence, LacakEvidence,
 from .rekam import audit as audit_fn
 from .rintis import split_registrable
 from .tilik import content_fingerprint as simhash_text
+from .tilik_official import latest_block_statuses
 
 TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 OFFICIAL_BLOCKED = "diblokir"
@@ -134,24 +135,8 @@ class _Profile:
     evidence_refs: list[str] = field(default_factory=list)
 
 def blocked_ids(db: Session) -> set[int]:
-    candidate_id = func.coalesce(
-        TilikOfficialCheck.candidate_id, TilikRecord.candidate_id)
-    latest_explicit = select(
-        candidate_id.label("candidate_id"),
-        func.max(TilikOfficialCheck.id).label("check_id"),
-    ).outerjoin(TilikRecord, TilikRecord.id == TilikOfficialCheck.tilik_id).where(
-        TilikOfficialCheck.status_pemblokiran_resmi.in_(
-            ("diblokir", "tidak_diblokir"))
-    ).group_by(candidate_id).subquery()
-    ids: set[int] = set()
-    for check, resolved_candidate_id in db.execute(select(
-            TilikOfficialCheck,
-            latest_explicit.c.candidate_id).join(
-            latest_explicit, TilikOfficialCheck.id == latest_explicit.c.check_id)
-            .where(TilikOfficialCheck.status_pemblokiran_resmi == OFFICIAL_BLOCKED)).all():
-        if resolved_candidate_id is not None:
-            ids.add(resolved_candidate_id)
-    return ids
+    return {cid for cid, status in latest_block_statuses(db).items()
+            if status == OFFICIAL_BLOCKED}
 
 def _chunks(values: list, size: int = 500):
     for start in range(0, len(values), size):
@@ -339,21 +324,22 @@ LACAK_BATCH_SIZE = 2000
 def _candidate_batches(db: Session, blocked: set[int],
                        candidate_ids: list[int] | None):
     if candidate_ids is not None:
-        rows = db.scalars(select(Candidate).where(
-            Candidate.id.in_(candidate_ids))).all()
-        rows = [c for c in rows if c.id not in blocked]
-        if rows:
-            yield rows
+        for part in _chunks(candidate_ids):
+            rows = db.scalars(select(Candidate).where(Candidate.id.in_(part))).all()
+            rows = [c for c in rows if c.id not in blocked]
+            if rows:
+                yield rows
         return
     last = 0
     while True:
-        rows = db.scalars(select(Candidate).where(
-            Candidate.id > last, ~Candidate.id.in_(blocked))
+        rows = db.scalars(select(Candidate).where(Candidate.id > last)
             .order_by(Candidate.id).limit(LACAK_BATCH_SIZE)).all()
         if not rows:
             return
         last = rows[-1].id
-        yield rows
+        rows = [c for c in rows if c.id not in blocked]
+        if rows:
+            yield rows
 
 def _signature(signals: list[dict]) -> list[str]:
     return sorted(json.dumps(s, sort_keys=True, ensure_ascii=False)
@@ -366,6 +352,7 @@ def _stale_relations(db: Session, produced: set[tuple[int, int]],
     if scope_ids is not None:
         if not scope_ids:
             return 0
+        scope_ids = scope_ids[:1000]
         query = query.where(LacakRelation.candidate_id.in_(scope_ids))
     stale = []
     for rel in db.scalars(query).all():
@@ -432,8 +419,10 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                      detail={"pasangan": 0}, user_id=user_id)
             db.commit()
         return result
-    blocked_rows = db.scalars(select(Candidate).where(
-        Candidate.id.in_(blocked_set))).all()
+    blocked_rows = []
+    for part in _chunks(sorted(blocked_set)):
+        blocked_rows.extend(db.scalars(select(Candidate).where(
+            Candidate.id.in_(part))).all())
     source_profiles = _profiles(db, blocked_rows, blocked_set)
     produced: set[tuple[int, int]] = set()
     for rows in _candidate_batches(db, blocked_set, candidate_ids):

@@ -347,8 +347,10 @@ def test_provider_connection_maps_transport_error(app_env, monkeypatch):
 
     monkeypatch.setattr(ai_providers, "network_allowed",
                         lambda *args, **kwargs: True)
-    monkeypatch.setattr(ai_providers, "egress_guard",
-                        lambda *args, **kwargs: "https://gateway.example/v1")
+    monkeypatch.setattr(ai_providers, "egress_target",
+                        lambda *args, **kwargs: ai_providers.EgressTarget(
+                            "https://gateway.example/v1", "gateway.example", 443,
+                            ("93.184.216.34",)))
 
     def timeout(*args, **kwargs):
         raise TimeoutError("jaringan lambat")
@@ -363,49 +365,18 @@ def test_provider_connection_maps_transport_error(app_env, monkeypatch):
 
 def test_ai_provider_egress_rejects_dns_rebinding_between_guard_and_connect(monkeypatch):
     from sibertrace import ai_providers
+    resolutions = []
 
-    class StreamResponse:
-        status_code = 200
-        headers = {}
+    def resolve(host, port, *args, **kwargs):
+        resolutions.append(host)
+        ip = "93.184.216.34" if len(resolutions) == 1 else "127.0.0.1"
+        return [(2, 1, 6, "", (ip, 0))]
 
-        def iter_bytes(self):
-            yield b'{"models": []}'
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            pass
-
-    class Client:
-        def __init__(self, **kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            pass
-
-        def stream(self, method, url, **kwargs):
-            return StreamResponse()
-
-    def resolve(*args, **kwargs):
-        return [(2, 1, 6, "", (resolve.current_ip, 0))]
-
-    resolve.current_ip = "93.184.216.34"
     monkeypatch.setattr(ai_providers.socket, "getaddrinfo", resolve)
-    assert ai_providers.egress_guard("https://rebind.example/v1",
-                                     allow_loopback=False)
-
-    def request(*args, **kwargs):
-        resolve.current_ip = "127.0.0.1"
-        return Client(**kwargs)
-
-    monkeypatch.setattr("httpx.Client", request)
-    ai_providers._request_json("https://rebind.example/v1/models",
-                               headers={}, timeout=1)
-    assert resolve.current_ip == "127.0.0.1"
+    target = ai_providers.egress_target("https://rebind.example/v1",
+                                        allow_loopback=False)
+    assert target.ips == ("93.184.216.34",)
+    assert resolutions == ["rebind.example"]
 
 
 def test_unreadable_key_degrades_without_crash(app_env, monkeypatch):
@@ -459,6 +430,111 @@ def test_parse_catalog_rejects_broken_payload():
                                      {"id": "m1"}, {"id": ""}, "m2"]})
     assert [m.model_id for m in parsed] == ["m1", "m2"]
     assert parsed[0].context_window == 8192
+
+
+def test_provider_dns_dipin_ke_ip_tervalidasi(monkeypatch):
+    import http.client
+    import socket
+    from sibertrace import ai_providers
+
+    resolves = []
+    connected = []
+
+    class Response:
+        status = 200
+        def read(self, size=-1):
+            return b'{"data": []}'
+    class Connection:
+        def __init__(self, *args, **kwargs):
+            self._context = kwargs["context"]
+            self.timeout = kwargs["timeout"]
+        def request(self, method, path, headers):
+            sock = socket.create_connection((target.ips[0], target.port), self.timeout)
+            self._context.wrap_socket(sock, server_hostname=target.host)
+            connected.append((method, path, headers))
+        def getresponse(self): return Response()
+        def close(self): pass
+    class TLS:
+        def create_default_context(self): return self
+        def wrap_socket(self, sock, *, server_hostname):
+            connected.append((sock, server_hostname))
+            return sock
+
+    def resolve(host, port, *args, **kwargs):
+        resolves.append(host)
+        ip = "93.184.216.34" if len(resolves) == 1 else "127.0.0.1"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(socket, "create_connection", lambda address, timeout:
+                        (connected.append((address, timeout)) or object()))
+    monkeypatch.setattr(ai_providers, "ssl", TLS(), raising=False)
+    monkeypatch.setattr(http.client, "HTTPSConnection", Connection)
+    target = ai_providers.egress_target("https://provider.example/v1",
+                                        allow_loopback=False)
+    result = ai_providers._request_json("https://provider.example/v1/models?q=1",
+                                        headers={}, timeout=1, target=target)
+    assert result == {"data": []}
+    assert resolves == ["provider.example"]
+    assert target.ips == ("93.184.216.34",)
+    assert (("93.184.216.34", 443), 1) in connected
+
+
+def test_provider_redirect_ditolak(monkeypatch):
+    import http.client
+    from sibertrace import ai_providers
+
+    class Response:
+        status = 302
+    class Connection:
+        def __init__(self, *args, **kwargs): pass
+        def request(self, *args, **kwargs): pass
+        def getresponse(self): return Response()
+        def close(self): pass
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", Connection)
+    target = ai_providers.EgressTarget("https://provider.example", "provider.example",
+                                       443, ("93.184.216.34",))
+    with pytest.raises(ai_providers.ProviderFetchError, match="redirect"):
+        ai_providers._request_json("https://provider.example/models", headers={},
+                                   timeout=1, target=target)
+
+
+def test_provider_tls_hostname_tetap_diverifikasi(monkeypatch):
+    import http.client
+    from sibertrace import ai_providers
+
+    wrapped = []
+    class TLS:
+        def create_default_context(self): return self
+        def wrap_socket(self, sock, *, server_hostname):
+            wrapped.append(server_hostname)
+            return sock
+    class Sock:
+        def close(self): pass
+    class Connection:
+        def __init__(self, *args, **kwargs):
+            self._context = kwargs["context"]
+            self.timeout = kwargs["timeout"]
+        def request(self, *args, **kwargs):
+            sock = ai_providers.socket.create_connection(
+                (target.ips[0], target.port), self.timeout)
+            self._context.wrap_socket(sock, server_hostname=target.host)
+        def close(self): pass
+        def getresponse(self):
+            class Response:
+                status = 200
+                def read(self, size): return b'{"data": []}'
+            return Response()
+
+    monkeypatch.setattr(ai_providers.socket, "create_connection", lambda *a, **k: Sock())
+    monkeypatch.setattr(ai_providers, "ssl", TLS(), raising=False)
+    monkeypatch.setattr(http.client, "HTTPSConnection", Connection)
+    target = ai_providers.EgressTarget("https://provider.example", "provider.example",
+                                       443, ("93.184.216.34",))
+    ai_providers._request_json("https://provider.example/models", headers={},
+                               timeout=1, target=target)
+    assert wrapped == ["provider.example"]
 
 
 def test_key_rotation_clear_and_profiles_isolated(app_env):
