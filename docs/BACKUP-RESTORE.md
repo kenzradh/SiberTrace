@@ -6,7 +6,7 @@ Default tetap profil simulasi. Backup berisi data sensitif termasuk hash passwor
 
 `python3 -m sibertrace.backup backup`
 
-Memakai API online SQLite, koneksi sumber read-only, nama timestamp mikrodetik. Target existing ditolak secara eksklusif; tidak ditimpa. Verifikasi `PRAGMA integrity_check` dan keberadaan tabel; ini bukan pembuktian integritas bukti atau kompatibilitas skema SiberTrace.
+Memakai API online SQLite, koneksi sumber read-only, nama timestamp mikrodetik. Target existing ditolak secara eksklusif; tidak ditimpa. Backup menulis ke berkas `.partial` di direktori target, `fsync`, lalu publish dengan hard link tanpa menimpa; crash sebelum publish tidak meninggalkan berkas di path final. Verifikasi `PRAGMA integrity_check` dan keberadaan tabel; ini bukan pembuktian integritas bukti atau kompatibilitas skema SiberTrace.
 
 Bila ledger budget AI ada, backup menyalinnya sebagai sidecar dengan guard eksklusif
 yang sama dan verifikasi integritas. Path sidecar mengganti suffix DB, bukan menambah:
@@ -50,5 +50,5 @@ punya sidecar, supaya penghitung budget lama tidak tercampur.
 ## Bukti pengujian
 
 Sebelum: 3 tes gagal (overwrite guard backup/restore dan penerimaan DB kosong), 1 roundtrip lulus. Ledger AI sidecar belum ikut backup/restore.
-Sesudah: 12 tes `sibertrace/tests/test_backup.py` lulus, termasuk roundtrip ledger, backup lama tanpa sidecar, penolakan ledger korup sebelum target ditulis, symlink menggantung pada backup/restore, dan ledger target tertinggal. Seluruh suite tercatat di `HASIL-PENGUJIAN.md`.
-Residual: backup bukan arsip bukti; crash/I/O failure dapat meninggalkan target parsial. Jangan pakai file hasil gagal tanpa verifikasi. Tidak ada jaminan bahwa database non-SiberTrace bertabel akan ditolak.
+Sesudah: 15 tes `sibertrace/tests/test_backup.py` lulus, termasuk roundtrip ledger, backup lama tanpa sidecar, penolakan ledger korup sebelum target ditulis, symlink menggantung pada backup/restore, ledger target tertinggal, serta rollback saat penyalinan atau publish gagal (tidak ada target/partial tertinggal). Seluruh suite tercatat di `HASIL-PENGUJIAN.md`.
+Residual: backup bukan arsip bukti dan tidak menjamin kompatibilitas skema asing. Jangan pakai file hasil gagal tanpa verifikasi. Tidak ada jaminan bahwa database non-SiberTrace bertabel akan ditolak.

@@ -1,28 +1,34 @@
 # Changelog — SiberTrace
 
-## 0.2.0 — belum dirilis (2026-11-28)
+## 1.0.0rc1 — kandidat offline (2026-11-29)
 
 ### Fitur baru
 - Pusat penyedia AI: adapter OpenAI-compatible/DeepSeek, CRUD provider lewat UI, discovery katalog, impor model idempoten, model aktif tanpa restart, kunci API terenkripsi Fernet (`secret.key` terpisah dari DB; env `SIBERTRACE_SECRET_KEY`), gate egress terpisah dari SSRF crawler, dan fallback aman saat kunci tidak terbaca.
+- Rintis/Lacak/Pantau/Mata/Operasi: penemuan domain lawful dengan provenance/checkpoint, korelasi blokir resmi dengan tiga skor terpisah, watchlist/kasus/notifikasi, analisis visual lokal, dan satu bank kandidat sampai serah terima manusia. Sumber publik nyata tetap terkunci.
 - Tilik: lapisan lintas modul untuk deduplikasi internal/global, prioritas, antrean, klaim operator, pengiriman manual, dan verifikasi resmi. Status investigasi, pengiriman, duplikasi, review dan resmi dipisah; tidak ada submit otomatis. Lihat [docs/TILIK.md](docs/TILIK.md).
 - CI GitHub Actions (suite 3.11/3.13, wheel, browser smoke) terverifikasi hijau 2026-11-28, release workflow, benchmark skala `bench_scale.py`, dan runner browser yang dapat dikonfigurasi env.
 
 ### Hardening dan regresi
 - Profil/mode/izin fail-closed; kill switch membuka gate hanya pada literal `false`; pencabutan izin diuji.
-- Batas byte/dekompresi/rasio, deadline kooperatif dan breaker SQLite bersama lintas worker; bukan strict timeout atau breaker lintas host.
+- Batas byte/dekompresi/rasio, deadline kooperatif, dan breaker SQLite bersama lintas worker; semua fetch blocking kini lewat child dengan batas keras `max_total_seconds + 1 dtk`. Breaker lintas host/NFS belum.
 - Hash teks tersimpan/path snapshot diperbaiki; lifecycle approval/ekspor/status laporan diperketat.
-- Worker/reviewer fencing, cancel/recovery; heartbeat file mtime mencegah job hidup direbut, job basi requeue, claim multiproses diuji.
-- Savepoint impor per URL dan parser/input validation; konflik injected bukan bukti writer simultan.
+- Worker/reviewer fencing, cancel/recovery; heartbeat file mtime mencegah job hidup direbut, job basi requeue, impor/review multiproses diuji.
+- Savepoint impor per URL dan parser/input validation; empat proses impor URL sama menghasilkan satu kandidat.
 - Simulasi memblokir konstruksi provider AI jaringan; skor AI mensyaratkan kutipan utuh cocok dan confidence valid; reservasi budget penuh durable per profil dan double-charge usage baru diperbaiki.
 - CSRF membandingkan skema/host/port; cookie Secure saat HTTPS; matriks role mengikuti permission literal.
-- Backup/restore menolak overwrite/DB kosong, dan ledger budget AI dipulihkan sebagai sidecar; [prosedur](docs/BACKUP-RESTORE.md) tetap berlaku.
-- Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 0.2.0.
+- Izin mode nyata wajib `expires_at` belum lewat dan `scope` mode; timestamp masa depan ditolak.
+- Backup/restore menolak overwrite/DB kosong, ledger budget AI dipulihkan sebagai sidecar, dan publish memakai staging `.partial` + fsync + hard link tanpa target parsial; [prosedur](docs/BACKUP-RESTORE.md) tetap berlaku.
+- Penulis SQLite memakai `BEGIN IMMEDIATE` untuk mencegah `SQLITE_BUSY_SNAPSHOT`; kirim laporan terfence pada claim dan `dikirim_at`.
+- `requirements.lock` universal berhash; CI install dari lock. Aset runtime wheel (frontend, alembic, fixture) disertakan; versi package/runtime 1.0.0rc1.
+- Audit Phase 2: item Rintis gagal menandai run `gagal` + cursor dan resume CAS; `run_due` Pantau mengklaim `next_check_at` atomik; verdict Lacak berubah mereset review manusia + audit.
+- Phase 5: alur kompetisi offline diuji ulang di browser; ekspor/kirim tetap butuh persetujuan manusia; status kandidat tidak otomatis menjadi `terindikasi_ilegal` karena AI/kemiripan, dan KPI UI diberi batas klaim.
+- Phase 3: dedupe Tilik memakai proyeksi kolom; benchmark 100k turun 3,327 s → 0,296 s. Profiling 10k mencatat korelasi `_matches`/`levenshtein` sebagai biaya utama, jadi Rust ditunda. Halaman operasi frontend dipindah ke `pages-ops.js`.
 
 ### Status validasi
-- Koordinator: **659 passed in 36.18s** (run akhir 2026-11-28). Hasil tes paralel tidak dijumlahkan.
+- Suite gabungan: **923 passed in 76.29s** (Python 3.14 lokal, 2026-11-29); CI final hijau `825ea93` (run `46221928879`: test 3.11/3.13, browser, wheel).
 - [Audit](AUDIT-IMPLEMENTASI.md), [hasil](HASIL-PENGUJIAN.md), [temuan](docs/SECURITY-FINDINGS.md), [remediasi](docs/REMEDIATION.md), [otorisasi](docs/AUTHORIZATION.md) membedakan regresi, hipotesis dan residual.
-- Review independen batch selesai dan tiga temuan integrasi diperbaiki RED/GREEN. Browser smoke delapan halaman, wheel smoke dan benchmark klasifikasi/skala tersedia.
-- Residual: strict timeout blocking, breaker lintas host/NFS, heartbeat lintas host, E2E UI review/ekspor penuh, dependency lock + fresh resolver + Python minimum, continuity billing provider nyata, persetujuan rilis akhir. Belum competition-ready.
+- Browser E2E Chromium dalam namespace jaringan offline: impor duplikat + buka kandidat terinvestigasi→review→persetujuan→draf laporan→ekspor JSON PASS; wheel smoke dan benchmark klasifikasi/skala tersedia.
+- Residual: breaker lintas host/NFS, heartbeat lintas host, deployment proxy/HTTPS, upgrade dependency drift, continuity billing provider nyata, verifikasi release workflow saat tag, persetujuan rilis akhir. Belum competition-ready.
 - Mata/Jaring tetap rencana. Benchmark sintetis telah dituning, bukan pristine holdout. Target nyata dan AI eksternal sengaja tidak diuji.
 
 ## 0.1.0 — 2026-11-28

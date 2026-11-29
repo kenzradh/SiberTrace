@@ -15,19 +15,20 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from . import mata
 from .models import (Candidate, Domain, DomainFact, Evidence, LacakEvidence,
-                     LacakRelation, Report, ReportItem, RiskScore, ScanResult,
+                     LacakRelation, Report, RiskScore, ScanResult,
                      TilikOfficialCheck, TilikRecord, utcnow)
 from .rekam import audit as audit_fn
 from .rintis import split_registrable
 from .tilik import content_fingerprint as simhash_text
+from .tilik_official import latest_block_statuses
 
 TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
-OFFICIAL_BLOCKED = ("ditolak", "duplikat")
+OFFICIAL_BLOCKED = "diblokir"
 
 SIGNAL_WEIGHTS = {
     "host_sama": 0.55,
@@ -92,32 +93,36 @@ def _deletions(value: str) -> set[str]:
     return out
 
 class _FingerprintIndex:
-    """LSH 4x16-bit untuk SimHash; menghindari pemindaian seluruh kandidat."""
+    """Exact Hamming index; guarantees recall through configured threshold."""
     BANDS = 4
     WIDTH = 16
 
-    def __init__(self):
-        self.buckets: dict[tuple[int, int], set[int]] = {}
+    def __init__(self, bands: int = BANDS, width: int = WIDTH):
+        # Retain compact fingerprints; exact Hamming filtering is required since
+        # approximate bands can omit valid pairs under the supported thresholds.
+        self.bands = max(1, int(bands))
+        self.width = max(1, int(width))
+        self.fingerprints: dict[int, int] = {}
 
     def add(self, candidate_id: int, fingerprint: str) -> None:
         try:
             bits = int(fingerprint, 16)
         except (TypeError, ValueError):
             return
-        for band in range(self.BANDS):
-            key = (band, (bits >> (band * self.WIDTH)) & ((1 << self.WIDTH) - 1))
-            self.buckets.setdefault(key, set()).add(candidate_id)
+        if len(fingerprint) > 16 or bits < 0 or bits >= 1 << 64:
+            return
+        self.fingerprints[candidate_id] = bits
 
-    def query(self, fingerprint: str) -> set[int]:
+    def query(self, fingerprint: str, max_distance: int = 12) -> set[int]:
         try:
             bits = int(fingerprint, 16)
         except (TypeError, ValueError):
             return set()
-        out: set[int] = set()
-        for band in range(self.BANDS):
-            key = (band, (bits >> (band * self.WIDTH)) & ((1 << self.WIDTH) - 1))
-            out.update(self.buckets.get(key, set()))
-        return out
+        if len(fingerprint) > 16 or bits < 0 or bits >= 1 << 64:
+            return set()
+        distance = max(0, min(64, int(max_distance)))
+        return {candidate_id for candidate_id, other in self.fingerprints.items()
+                if (bits ^ other).bit_count() <= distance}
 
 @dataclass
 class _Profile:
@@ -134,20 +139,8 @@ class _Profile:
     evidence_refs: list[str] = field(default_factory=list)
 
 def blocked_ids(db: Session) -> set[int]:
-    ids: set[int] = set()
-    for check in db.scalars(select(TilikOfficialCheck).where(or_(
-            TilikOfficialCheck.status_verifikasi_resmi.in_(OFFICIAL_BLOCKED),
-            TilikOfficialCheck.status_duplikasi_global == "duplikat"))).all():
-        if check.candidate_id is not None:
-            ids.add(check.candidate_id)
-        elif check.tilik_id is not None:
-            rec = db.get(TilikRecord, check.tilik_id)
-            if rec is not None:
-                ids.add(rec.candidate_id)
-    for item in db.scalars(select(ReportItem).where(
-            ReportItem.status_resmi.in_(OFFICIAL_BLOCKED))).all():
-        ids.add(item.candidate_id)
-    return ids
+    return {cid for cid, status in latest_block_statuses(db).items()
+            if status == OFFICIAL_BLOCKED}
 
 def _chunks(values: list, size: int = 500):
     for start in range(0, len(values), size):
@@ -335,33 +328,45 @@ LACAK_BATCH_SIZE = 2000
 def _candidate_batches(db: Session, blocked: set[int],
                        candidate_ids: list[int] | None):
     if candidate_ids is not None:
-        rows = db.scalars(select(Candidate).where(
-            Candidate.id.in_(candidate_ids))).all()
-        rows = [c for c in rows if c.id not in blocked]
-        if rows:
-            yield rows
+        for part in _chunks(candidate_ids):
+            rows = db.scalars(select(Candidate).where(Candidate.id.in_(part))).all()
+            rows = [c for c in rows if c.id not in blocked]
+            if rows:
+                yield rows
         return
     last = 0
     while True:
-        rows = db.scalars(select(Candidate).where(
-            Candidate.id > last, ~Candidate.id.in_(blocked))
+        rows = db.scalars(select(Candidate).where(Candidate.id > last)
             .order_by(Candidate.id).limit(LACAK_BATCH_SIZE)).all()
         if not rows:
             return
         last = rows[-1].id
-        yield rows
+        rows = [c for c in rows if c.id not in blocked]
+        if rows:
+            yield rows
 
 def _signature(signals: list[dict]) -> list[str]:
     return sorted(json.dumps(s, sort_keys=True, ensure_ascii=False)
                   for s in signals)
 
 def _stale_relations(db: Session, produced: set[tuple[int, int]],
-                     keep_ids: set[int] | None = None) -> int:
+                     scope_ids: list[int] | None = None,
+                     user_id: int | None = None) -> int:
+    query = select(LacakRelation)
+    if scope_ids is not None:
+        if not scope_ids:
+            return 0
+        scope_ids = scope_ids[:1000]
+        query = query.where(LacakRelation.candidate_id.in_(scope_ids))
     stale = []
-    for rel in db.scalars(select(LacakRelation)).all():
-        if keep_ids is not None and rel.id not in keep_ids:
-            continue
+    for rel in db.scalars(query).all():
         if (rel.candidate_id, rel.blocked_candidate_id) in produced:
+            continue
+        if (rel.verdict == "tidak_terkait" and rel.signals == "[]"
+                and rel.signal_groups == 0
+                and rel.review_status == "belum_direview"):
+            # Sudah kanonik; mengulang audit tiap analisis penuh hanya
+            # menumbuhkan audit_log tanpa bukti baru.
             continue
         stale.append(rel)
     if not stale:
@@ -371,6 +376,8 @@ def _stale_relations(db: Session, produced: set[tuple[int, int]],
         db.execute(delete(LacakEvidence).where(
             LacakEvidence.relation_id.in_(part)))
     for rel in stale:
+        verdict_lama = rel.verdict
+        review_lama = rel.review_status
         rel.verdict = "tidak_terkait"
         rel.relationship_score = 0.0
         rel.risk_score = 0.0
@@ -382,6 +389,14 @@ def _stale_relations(db: Session, produced: set[tuple[int, int]],
             ensure_ascii=False)
         rel.review_status = "belum_direview"
         rel.updated_at = utcnow()
+        if review_lama != "belum_direview":
+            audit_fn(db, "lacak", "review_direset", subjek=f"rel#{rel.id}",
+                     detail={"dari": verdict_lama, "ke": "tidak_terkait",
+                             "review_sebelumnya": review_lama,
+                             "sebab": "relasi_usang"}, user_id=user_id)
+        audit_fn(db, "lacak", "relasi_usang", subjek=f"rel#{rel.id}",
+                 detail={"dari": verdict_lama, "review_sebelumnya": review_lama},
+                 user_id=user_id)
     return len(stale)
 
 def analyze(db: Session, candidate_ids: list[int] | None = None,
@@ -396,13 +411,22 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
     if not blocked_set:
         result["catatan"] = "belum ada blokir resmi"
         if persist:
-            result["usang"] = _stale_relations(db, set()) if full_scope else 0
+            if full_scope:
+                result["usang"] = _stale_relations(
+                    db, set(), user_id=user_id)
+            elif candidate_ids is not None:
+                result["usang"] = _stale_relations(
+                    db, set(), candidate_ids, user_id)
+            else:
+                result["usang"] = 0
             audit_fn(db, "lacak", "analisis_korelasi", subjek="dataset",
                      detail={"pasangan": 0}, user_id=user_id)
             db.commit()
         return result
-    blocked_rows = db.scalars(select(Candidate).where(
-        Candidate.id.in_(blocked_set))).all()
+    blocked_rows = []
+    for part in _chunks(sorted(blocked_set)):
+        blocked_rows.extend(db.scalars(select(Candidate).where(
+            Candidate.id.in_(part))).all())
     source_profiles = _profiles(db, blocked_rows, blocked_set)
     produced: set[tuple[int, int]] = set()
     for rows in _candidate_batches(db, blocked_set, candidate_ids):
@@ -429,6 +453,8 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                 changed = (rel.verdict != score["verdict"]
                            or _signature(_json(rel.signals, []))
                            != _signature(signals))
+                verdict_lama = rel.verdict
+                review_lama = rel.review_status
                 rel.verdict = score["verdict"]
                 rel.relationship_score = score["relationship_score"]
                 rel.risk_score = score["risk_score"]
@@ -437,8 +463,14 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                 rel.signals = json.dumps(signals, ensure_ascii=False)
                 rel.explanation = json.dumps(score["explanation"],
                                               ensure_ascii=False)
-                if changed:
+                if changed and review_lama != "belum_direview":
+                    # Keputusan manusia tidak boleh berubah diam-diam saat
+                    # bukti berubah; reset harus tercatat.
                     rel.review_status = "belum_direview"
+                    audit_fn(db, "lacak", "review_direset", subjek=f"rel#{rel.id}",
+                             detail={"dari": verdict_lama, "ke": score["verdict"],
+                                     "review_sebelumnya": review_lama},
+                             user_id=user_id)
                 rel.updated_at = utcnow()
                 db.execute(delete(LacakEvidence).where(
                     LacakEvidence.relation_id == rel.id))
@@ -457,7 +489,13 @@ def analyze(db: Session, candidate_ids: list[int] | None = None,
                     "url_diblokir": source.candidate.url_normatif,
                     "signals": signals, **score})
     if persist:
-        result["usang"] = _stale_relations(db, produced) if full_scope else 0
+        if full_scope:
+            result["usang"] = _stale_relations(db, produced, user_id=user_id)
+        elif candidate_ids is not None:
+            result["usang"] = _stale_relations(
+                db, produced, candidate_ids, user_id)
+        else:
+            result["usang"] = 0
         audit_fn(db, "lacak", "analisis_korelasi", subjek="dataset",
                  detail={"pasangan": result["pasangan"],
                          "terkait_kuat": result["terkait_kuat"],

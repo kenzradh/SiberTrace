@@ -130,9 +130,12 @@ Kesehatan bukan jaminan kualitas model. Uji koneksi tidak menguji klasifikasi.
 - Anggaran efektif yang ditegakkan pipeline: `ai.daily_token_budget`
   (default 200.000 token/hari). Reservasi penuh dicatat durable sebelum
   panggilan; sisa anggaran tidak cukup berarti AI dilewati, bukan dipaksa.
-- `budget_daily_tokens` dan `budget_monthly_tokens` per provider disimpan dan
-  ditampilkan sebagai batas konfigurasi. Saat ini **belum** menjadi penegak
-  terpisah; penegakan runtime tetap memakai anggaran global di atas.
+- `budget_daily_tokens` harian per provider ditegakkan sebagai reservasi scope
+  `provider:<slug>`; nilai `0` menonaktifkan batas provider tersendiri.
+- Ledger reservasi memeriksa global dan provider dalam satu transaksi. Reservasi
+  dibebankan sebelum panggilan dan tidak dikembalikan bila provider gagal.
+  Angka adalah estimasi admission, bukan tagihan vendor. `budget_monthly_tokens`
+  tetap konfigurasi saja.
 - `GET /api/nalar/pemakaian?days=30` menghitung request, token, kegagalan,
   p50/p95, dan estimasi USD dari harga katalog model. Estimasi ini bukan tagihan
   vendor; `request_tanpa_harga` menunjukkan request yang tidak bisa diestimasi.
@@ -168,7 +171,8 @@ Backup DB tidak memuat `secret.key` dan tidak memuat kunci env. Prosedur:
 
 - Provider 9Router/DeepSeek nyata belum diuji tanpa kredensial dan izin.
 - Routing `ringkasan`, `vision`, `embedding` belum dipanggil pipeline.
-- Budget per provider belum ditegakkan terpisah dari anggaran global.
+- Budget harian provider ditegakkan sebagai scope `provider:<slug>` bersama budget global
+  dalam satu reservasi atomik. Batas bulanan masih konfigurasi saja.
 - Estimasi biaya memakai harga katalog; harga yang tidak tersedia dihitung
   sebagai tidak diketahui.
 - Tidak ada jaminan ketersediaan, kualitas, atau kepatuhan penyedia eksternal.

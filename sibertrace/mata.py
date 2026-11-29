@@ -17,10 +17,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Candidate, Evidence, ScanResult, utcnow
+from .pipeline import PIPELINE_VERSION
 from .rekam import audit as audit_fn
 
 COLOR_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 WS_RE = re.compile(r"\s+")
+PAYLOAD_LIMIT = 262144
 
 def _features(html: str) -> list[str]:
     soup = BeautifulSoup(html, "html.parser")
@@ -84,6 +86,36 @@ def extract(html: str) -> dict:
                 "alasan": "OCR gambar terkunci; tidak ada pemrosesan gambar otomatis"},
     }
 
+
+def _bounded_payload(data: dict, limit: int = PAYLOAD_LIMIT) -> tuple[str, bool]:
+    def dump(value: dict) -> str:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+    payload = dump(data)
+    if len(payload.encode("utf-8")) <= limit:
+        return payload, False
+    summary = dict(data)
+    summary["judul"] = str(summary.get("judul", ""))[:512]
+    summary["heading"] = list(summary.get("heading", []))[:10]
+    summary["gambar"] = list(summary.get("gambar", []))[:10]
+    summary["warna"] = list(summary.get("warna", []))[:20]
+    summary["teks"] = str(summary.get("teks", ""))[:1000]
+    payload = dump(summary)
+    if len(payload.encode("utf-8")) <= limit:
+        return payload, True
+    summary["heading"] = summary["heading"][:3]
+    summary["gambar"] = summary["gambar"][:3]
+    summary["warna"] = summary["warna"][:5]
+    summary["teks"] = summary["teks"][:200]
+    payload = dump(summary)
+    if len(payload.encode("utf-8")) <= limit:
+        return payload, True
+    summary.update(judul=summary["judul"][:100], teks="", heading=[], gambar=[], warna=[])
+    payload = dump(summary)
+    if len(payload.encode("utf-8")) > limit:
+        raise ValueError("payload Mata melebihi batas penyimpanan")
+    return payload, True
+
 def _latest_html(db: Session, cand: Candidate) -> str:
     ev = db.scalar(select(Evidence).where(
         Evidence.candidate_id == cand.id, Evidence.jenis == "snapshot_html")
@@ -115,18 +147,21 @@ def analyze_candidate(db: Session, cand: Candidate, user_id: int | None = None,
                 "alasan": "snapshot HTML belum ada"}
     data = extract(html)
     if store:
-        payload = json.dumps(data, ensure_ascii=False, sort_keys=True)
+        payload, dipotong = _bounded_payload(data)
         digest = hashlib.sha256(payload.encode()).hexdigest()
         old = db.scalar(select(Evidence).where(
             Evidence.candidate_id == cand.id, Evidence.jenis == "mata",
-            Evidence.hash_sha256 == digest))
+            Evidence.hash_sha256 == digest,
+            Evidence.konten_text == payload))
         if old is None:
             db.add(Evidence(
                 candidate_id=cand.id, jenis="mata",
                 judul=("Analisis visual: " + data["judul"])[:200],
-                konten_text=payload[:12000], hash_sha256=digest,
+                konten_text=payload, hash_sha256=digest,
                 sumber=cand.url_normatif, metode="analisis_html_lokal",
-                catatan="sidik visual struktural; bukan OCR piksel"))
+                pipeline_version=PIPELINE_VERSION, lengkap=not dipotong,
+                catatan=("sidik visual struktural; bukan OCR piksel"
+                         + ("; konten diringkas agar muat" if dipotong else ""))))
         audit_fn(db, "mata", "analisis_visual", subjek=f"cand#{cand.id}",
                  detail={"sidik_visual": data["sidik_visual"],
                          "gambar": len(data["gambar"]), "warna": len(data["warna"])},

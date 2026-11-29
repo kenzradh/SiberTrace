@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -14,13 +16,14 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import integritas, mode_lock, tilik
+from . import __version__, integritas, mode_lock, tilik
+from .db import begin_immediate
 from .deps import get_db, get_user
-from .models import (ACTIVE_REPORT_STATUSES, CANDIDATE_STATUSES, OFFICIAL_STATUSES,
-                     REPORT_STATUSES, AIAnalysis, AuditLog, Candidate, DomainFact,
-                     Evidence, Investigation, Job, Report, ReportItem, Review,
-                     RiskScore, ScanResult, SecurityEvent, Source, SystemSetting, User,
-                     utcnow)
+from .models import (ACTIVE_REPORT_STATUSES, ALLOWED_TRANSITIONS, CANDIDATE_STATUSES,
+                     OFFICIAL_STATUSES, REPORT_STATUSES, AIAnalysis, AuditLog,
+                     Candidate, DomainFact, Evidence, Investigation, Job, LoginAttemptState, Report,
+                     ReportItem, Review, RiskScore, ScanResult, SecurityEvent, Source,
+                     SystemSetting, User, utcnow)
 from .pipeline import (cancel_pipeline, process_jobs_once, start_pipeline)
 from .security import COOKIE_NAME, require_perm, require_user
 from .sidik import claim_candidate, release_candidate, transition
@@ -29,7 +32,29 @@ from .urls import validate_competition_url
 
 router = APIRouter(prefix="/api")
 
+LOGIN_LOCKOUT_ATTEMPTS = 5
+LOGIN_LOCKOUT_SECONDS = 300
+LOGIN_LOCKOUT_MAX_SOURCES = 8
+DUMMY_PASSWORD_HASH = (
+    "pbkdf2$210000$000102030405060708090a0b0c0d0e0f$"
+    "3ae9696ae392ab0ffec31beb7e4b4f5f23f7b0ebbb43ee8411f977acc3689263"
+)
+
 REPORT_CLAIM_TTL = timedelta(minutes=15)
+
+
+def _check_dummy_password(password: str) -> bool:
+    _, iterations, salt, expected = DUMMY_PASSWORD_HASH.split("$")
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode(),
+                                 bytes.fromhex(salt), int(iterations)).hex()
+    return hmac.compare_digest(actual, expected)
+
+
+def _reject_login(db: Session, username: str, ip: str) -> None:
+    from .rekam import security_event
+    security_event(db, "login_gagal", {"username": username[:64]}, ip=ip)
+    db.commit()
+    raise HTTPException(status_code=401, detail="Nama pengguna atau kata sandi salah")
 
 
 def _latest_risk(db: Session, cand_id: int) -> RiskScore | None:
@@ -49,31 +74,71 @@ def _data_dir(req: Request) -> str:
 
 @router.post("/auth/login")
 def login(request: Request, payload: dict, db: Session = Depends(get_db)):
-    from .security import SESSION_TTL
     username = str(payload.get("username", "")).strip()
     password = str(payload.get("password", ""))
-    user = db.scalar(select(User).where(User.username == username))
-    ok = user is not None and user.check_password(password)
+    ttl = timedelta(seconds=request.app.state.settings.session_ttl_s)
+    ip = (request.client.host if request.client else "unknown")[:64]
+    user = None
+    if len(username) <= 64:
+        user = db.scalar(select(User).where(User.username == username))
+    if user is None:
+        _check_dummy_password(password)
+        _reject_login(db, username, ip)
+
+    password_hash = user.password_hash
+    ok = user.check_password(password)
+    # Keep password hashing outside SQLite's write lock. Recheck credentials inside it.
+    begin_immediate(db)
+    user = db.get(User, user.id, populate_existing=True)
+    if user is None or user.username != username or user.password_hash != password_hash:
+        _reject_login(db, username, ip)
+    now = utcnow()
+    window = timedelta(seconds=LOGIN_LOCKOUT_SECONDS)
+    states = list(db.scalars(select(LoginAttemptState).where(
+        LoginAttemptState.username == username)))
+    state = next((attempt for attempt in states if attempt.ip == ip), None)
+
     if not ok:
-        from .rekam import security_event
-        security_event(db, "login_gagal", {"username": username},
-                       ip=request.client.host if request.client else None)
-        db.commit()
-        raise HTTPException(status_code=401, detail="Nama pengguna atau kata sandi salah")
+        if any(attempt.locked_until is not None and attempt.locked_until > now
+               for attempt in states):
+            _reject_login(db, username, ip)
+        if state is None:
+            if len(states) >= LOGIN_LOCKOUT_MAX_SOURCES:
+                evictable = [attempt for attempt in states
+                             if attempt.locked_until is None or attempt.locked_until <= now]
+                if evictable:
+                    oldest = min(evictable, key=lambda attempt: attempt.last_attempt_at)
+                    db.delete(oldest)
+                    states.remove(oldest)
+            if len(states) < LOGIN_LOCKOUT_MAX_SOURCES:
+                state = LoginAttemptState(username=username, ip=ip, failures=0)
+                db.add(state)
+        if state is not None:
+            if state.locked_until is not None or (
+                    state.last_attempt_at is not None and state.last_attempt_at <= now - window):
+                state.failures = 0
+                state.locked_until = None
+            state.failures += 1
+            state.last_attempt_at = now
+            if state.failures >= LOGIN_LOCKOUT_ATTEMPTS:
+                state.locked_until = now + window
+        _reject_login(db, username, ip)
+
+    for attempt in states:
+        db.delete(attempt)
     from .models import Session as SessionRow
     old = db.scalar(select(SessionRow).where(SessionRow.user_id == user.id))
     if old is not None:
         db.delete(old)
     row = SessionRow(id=os.urandom(32).hex(), user_id=user.id,
-                     expires_at=utcnow() + SESSION_TTL)
+                     expires_at=utcnow() + ttl)
     db.add(row)
     from .rekam import audit
-    audit(db, "tameng", "login", subjek=username, user_id=user.id,
-          ip=request.client.host if request.client else None)
+    audit(db, "tameng", "login", subjek=username, user_id=user.id, ip=ip)
     db.commit()
     resp = Response(json.dumps({"username": user.username, "role": user.role}))
     resp.media_type = "application/json"
-    resp.set_cookie(COOKIE_NAME, row.id, max_age=int(SESSION_TTL.total_seconds()),
+    resp.set_cookie(COOKIE_NAME, row.id, max_age=int(ttl.total_seconds()),
                     httponly=True, samesite="lax", secure=request.url.scheme == "https")
     return resp
 
@@ -104,7 +169,7 @@ def me(user: User = Depends(get_user)):
 @router.get("/health")
 def health(request: Request, db: Session = Depends(get_db)):
     db.execute(select(1))
-    return {"ok": True, "versi": "0.2.0"}
+    return {"ok": True, "versi": __version__}
 
 
 @router.get("/kendali/summary")
@@ -250,6 +315,7 @@ def jelajah_import(payload: dict, request: Request, db: Session = Depends(get_db
         urls = [s.url for s in seeds]
     if len(urls) > 1000:
         raise HTTPException(400, "urls harus daftar maksimal 1000")
+    begin_immediate(db)
     return import_urls(db, urls, source_id=source_id,
                        kategori_andaian=payload.get("kategori_andaian"),
                        catatan=str(payload.get("catatan", ""))[:500],
@@ -319,6 +385,7 @@ def candidate_detail(candidate_id: int, request: Request, db: Session = Depends(
             "simulasi": c.simulasi, "flag_kemiripan": c.flag_kemiripan,
             "catatan": c.catatan, "claimed_by": c.claimed_by,
             "created_at": c.created_at.isoformat() if c.created_at else None,
+            "allowed_transitions": sorted(ALLOWED_TRANSITIONS.get(c.status, set())),
         },
         "investigation": None if not inv else {
             "status": inv.status, "pipeline_version": inv.pipeline_version,
@@ -422,6 +489,7 @@ def sidik_queue(status: str = "menunggu_pemeriksaan", claimed_by_me: bool = Fals
 @router.post("/sidik/{candidate_id}/claim")
 def sidik_claim(candidate_id: int, db: Session = Depends(get_db),
                 user: User = Depends(require_perm("sidik:review"))):
+    begin_immediate(db)
     c = db.get(Candidate, candidate_id)
     if c is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
@@ -435,6 +503,7 @@ def sidik_claim(candidate_id: int, db: Session = Depends(get_db),
 @router.post("/sidik/{candidate_id}/release")
 def sidik_release(candidate_id: int, db: Session = Depends(get_db),
                   user: User = Depends(require_perm("sidik:review"))):
+    begin_immediate(db)
     c = db.get(Candidate, candidate_id)
     if c is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
@@ -449,6 +518,7 @@ def sidik_release(candidate_id: int, db: Session = Depends(get_db),
 def sidik_transisi(candidate_id: int, payload: dict, request: Request,
                    db: Session = Depends(get_db),
                    user: User = Depends(require_perm("sidik:review"))):
+    begin_immediate(db)
     c = db.get(Candidate, candidate_id)
     if c is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
@@ -507,6 +577,7 @@ def bukti_detail(evidence_id: int, db: Session = Depends(get_db),
 @router.post("/bukti/{evidence_id}/verify")
 def bukti_verify(evidence_id: int, request: Request, db: Session = Depends(get_db),
                  user: User = Depends(require_perm("bukti:write"))):
+    begin_immediate(db)
     e = db.get(Evidence, evidence_id)
     if e is None:
         raise HTTPException(404, "bukti tidak ditemukan")
@@ -587,6 +658,7 @@ def lapor_list(status: str | None = None, db: Session = Depends(get_db),
 @router.post("/lapor/reports")
 def lapor_create(payload: dict, request: Request, db: Session = Depends(get_db),
                  user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     profile = request.app.state.settings.profile
     judul = str(payload.get("judul", "")).strip()
     ids = payload.get("candidate_ids") or []
@@ -654,6 +726,7 @@ def lapor_detail(report_id: int, db: Session = Depends(get_db),
 @router.post("/lapor/reports/{report_id}/claim")
 def lapor_claim(report_id: int, db: Session = Depends(get_db),
                 user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
@@ -673,6 +746,7 @@ def lapor_claim(report_id: int, db: Session = Depends(get_db),
 @router.post("/lapor/reports/{report_id}/release")
 def lapor_release(report_id: int, db: Session = Depends(get_db),
                   user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
@@ -688,6 +762,7 @@ def lapor_release(report_id: int, db: Session = Depends(get_db),
 def lapor_export(report_id: int, request: Request, format: str = "txt",
                  db: Session = Depends(get_db),
                  user: User = Depends(require_perm("lapor:read"))):
+    begin_immediate(db)
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
@@ -746,6 +821,7 @@ def lapor_export(report_id: int, request: Request, format: str = "txt",
 def lapor_status(report_id: int, payload: dict, request: Request,
                  db: Session = Depends(get_db),
                  user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     r = db.get(Report, report_id)
     if r is None:
         raise HTTPException(404, "laporan tidak ditemukan")
@@ -769,6 +845,7 @@ def lapor_status(report_id: int, payload: dict, request: Request,
             with db.no_autoflush:
                 fenced = db.execute(update(Report).where(
                     Report.id == r.id, Report.status == r.status,
+                    Report.dikirim_at.is_(None),
                     Report.claimed_by == user.id, Report.claimed_until > now,
                 ).values(status=status, dikirim_at=now).execution_options(
                     synchronize_session=False))
@@ -811,6 +888,7 @@ def lapor_status(report_id: int, payload: dict, request: Request,
 def lapor_item_status(report_id: int, candidate_id: int, payload: dict,
                       db: Session = Depends(get_db),
                       user: User = Depends(require_perm("lapor:manage"))):
+    begin_immediate(db)
     it = db.scalar(select(ReportItem).where(ReportItem.report_id == report_id,
                                             ReportItem.candidate_id == candidate_id))
     if it is None:
@@ -919,9 +997,20 @@ def settings_izin(payload: dict, db: Session = Depends(get_db),
     if jenis not in ("jaringan", "sumber"):
         raise HTTPException(400, "jenis izin harus 'jaringan' atau 'sumber'")
     allowed = payload.get("allowed") is True
+    expires_at = payload.get("expires_at")
+    scope = mode_lock.parse_scope(payload.get("scope"))
+    if allowed:
+        if not mode_lock.expiry_ok(expires_at):
+            raise HTTPException(400, "expires_at wajib dan harus di masa depan")
+        if scope is None or not scope <= set(mode_lock.ALL_MODES) | {"semua"}:
+            raise HTTPException(400,
+                                "scope izin harus daftar mode yang valid atau 'semua'")
     data = {"allowed": allowed, "allowed_by": user.id,
             "allowed_at": utcnow().isoformat(),
             "catatan": str(payload.get("catatan", ""))[:500]}
+    if allowed:
+        data["expires_at"] = expires_at
+        data["scope"] = sorted(scope)
     key = f"izin.{jenis}"
     row = db.get(SystemSetting, key)
     if row is None:

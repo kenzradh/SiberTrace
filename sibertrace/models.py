@@ -140,6 +140,15 @@ class Session(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class LoginAttemptState(Base):
+    __tablename__ = "login_attempts"
+    username: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ip: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_attempt_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class Source(Base):
     __tablename__ = "sources"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -421,6 +430,8 @@ class TilikRecord(Base):
         String(32), default="belum_diperiksa", index=True)
     status_duplikasi_global: Mapped[str] = mapped_column(
         String(32), default="belum_diketahui", index=True)
+    status_pemblokiran_resmi: Mapped[str] = mapped_column(
+        String(24), default="belum_diketahui")
     status_verifikasi_resmi: Mapped[str] = mapped_column(
         String(32), default="belum_diketahui", index=True)
     status_review: Mapped[str] = mapped_column(String(32), default="belum_direview")
@@ -472,6 +483,8 @@ class TilikOfficialCheck(Base):
         String(32), default="belum_diketahui")
     status_verifikasi_resmi: Mapped[str] = mapped_column(
         String(32), default="belum_diketahui")
+    status_pemblokiran_resmi: Mapped[str] = mapped_column(
+        String(24), default="belum_diketahui")
     alasan: Mapped[str] = mapped_column(Text, default="")
     sumber: Mapped[str] = mapped_column(String(256), default="")
     sumber_jenis: Mapped[str] = mapped_column(String(16), default="manual")
@@ -574,6 +587,8 @@ class RintisRun(Base):
     candidate_ids: Mapped[str] = mapped_column(Text, default="[]")
     checkpoint: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True,
+                                                          default=utcnow, index=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -733,10 +748,27 @@ class OperationRun(Base):
     checkpoint: Mapped[str] = mapped_column(Text, default="{}")
     stats: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    claim_token: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    claim_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class OperationMember(Base):
+    """Keanggotaan kandidat per operasi tanpa membuat bank kandidat kedua."""
+    __tablename__ = "operation_members"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    operation_id: Mapped[int] = mapped_column(ForeignKey("operation_runs.id"), index=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("candidates.id"), index=True)
+    pipeline_version: Mapped[str] = mapped_column(String(32), default="")
+    pipeline_pending_version: Mapped[str] = mapped_column(String(32), default="")
+    lacak_version: Mapped[str] = mapped_column(String(32), default="")
+    lacak_pending_version: Mapped[str] = mapped_column(String(32), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    __table_args__ = (UniqueConstraint("operation_id", "candidate_id", name="uq_operation_member"),)
 
 
 class OperationEvent(Base):

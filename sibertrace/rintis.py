@@ -11,11 +11,11 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .models import (Candidate, RintisCheck, RintisDomain, RintisRun, Source,
@@ -152,6 +152,41 @@ def permission_for(db: Session, adapter: str) -> dict:
     item = raw.get(adapter)
     return item if isinstance(item, dict) else {"allowed": False, "verified": False}
 
+
+def reconcile_sources(db: Session) -> int:
+    """Backfill source rows only from explicit, verified permission records."""
+    settings = _setting_json(db, "rintis.sumber", {})
+    changed = 0
+    for adapter, slug in (("public_mirror", "rintis_public"),
+                          ("fixture_domain", "rintis_fixture")):
+        permission = settings.get(adapter)
+        if (not isinstance(permission, dict) or permission.get("allowed") is not True
+                or permission.get("verified") is not True):
+            continue
+        license_text = str(permission.get("license") or "").strip()
+        if not license_text:
+            continue
+        source = db.scalar(select(Source).where(Source.slug == slug))
+        if source is None:
+            info = ADAPTER_INFO[adapter]
+            source = Source(slug=slug, nama=info.nama, jenis=info.jenis, enabled=False)
+            db.add(source)
+            db.flush()
+        note = str(permission.get("catatan") or permission.get("note") or "").strip()
+        terms = (license_text + (" — " + note if note else ""))[:2000]
+        newly_enabled = not source.enabled
+        if newly_enabled or not source.tanggal_periksa_ketentuan or source.ketentuan != terms:
+            source.enabled = True
+            source.tanggal_periksa_ketentuan = source.tanggal_periksa_ketentuan or utcnow()
+            source.ketentuan = terms
+            if newly_enabled:
+                audit_fn(db, "rintis", "rekonsiliasi_izin_sumber", subjek=slug,
+                         detail={"enabled": True})
+            changed += 1
+    if changed:
+        db.commit()
+    return changed
+
 def adapter_for(db: Session, slug: str, params: dict,
                 base_dir: str | None = None) -> DomainAdapter:
     if slug not in ADAPTER_INFO:
@@ -221,6 +256,7 @@ def _run_json(run: RintisRun) -> dict:
         return {}
 
 def _write_checkpoint(run: RintisRun) -> None:
+    run.heartbeat_at = utcnow()
     run.checkpoint = json.dumps({
         "cursor": run.cursor, "total": run.total, "diterima": run.diterima,
         "ditolak": run.ditolak, "duplikat": run.duplikat,
@@ -296,7 +332,9 @@ def _accept(db: Session, settings, run: RintisRun, seed: DomainSeed, host: str,
         db.flush()
     if queue and candidate_id is not None:
         from .pipeline import start_pipeline
-        start_pipeline(db, [candidate_id])
+        # Satu transaksi per item: commit di sini akan memutus cursor/check dari
+        # kandidat dan membuat resume melewati item yang belum tercatat.
+        start_pipeline(db, [candidate_id], commit=False)
     return domain, candidate_id, outcome, reason
 
 def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
@@ -319,6 +357,8 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
         offset = 0
     window = seeds[offset:]
     limit = params.get("max")
+    if type(limit) is int and limit == 0:
+        window = []
     if type(limit) is int and limit > 0:
         window = window[:limit]
     if run.cursor < offset:
@@ -332,53 +372,78 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
     for index in range(max(offset, run.cursor), offset + len(window)):
         db.refresh(run)
         if run.status == "dijeda":
+            run.candidate_ids = json.dumps(accepted_ids)
             _write_checkpoint(run)
             audit_fn(db, "rintis", "dijeda", subjek=f"run#{run.id}",
                      detail={"cursor": run.cursor}, user_id=run.user_id)
             db.commit()
             return {"run_id": run.id, "status": run.status, "cursor": run.cursor}
         seed = window[index - offset]
-        host = _clean_host(seed.host)
-        run.cursor = index + 1
-        if host is None:
-            run.ditolak += 1
-            _record_check(db, run, (seed.host or "")[:255], "ditolak",
-                          "host tidak valid", seed, None)
-            _write_checkpoint(run)
-            db.commit()
-            continue
-        ok, reason = filter_domain(host)
-        if not ok:
-            run.ditolak += 1
-            _record_check(db, run, host, "ditolak", reason, seed, None)
-            _write_checkpoint(run)
-            db.commit()
-            continue
-        domain = db.scalar(select(RintisDomain).where(RintisDomain.host == host))
-        if domain is not None and domain.candidate_id is not None:
-            # Observation tetap dicatat; kandidat tidak diduplikasi.
-            domain, candidate_id, _, _ = _accept(
-                db, settings, run, seed, host, queue=False)
-            run.duplikat += 1
-            _record_check(db, run, host, "duplikat",
-                          "domain sudah pernah diterima", seed, domain)
-        else:
-            domain, candidate_id, outcome, reason = _accept(
-                db, settings, run, seed, host, queue)
-            if candidate_id is None:
-                if outcome == "ditolak":
-                    run.ditolak += 1
-                    _record_check(db, run, host, "ditolak", reason, seed, domain)
-                else:
-                    run.duplikat += 1
-                    _record_check(db, run, host, "duplikat", reason, seed, domain)
+        diterima_sebelum = list(accepted_ids)
+        try:
+            host = _clean_host(seed.host)
+            run.heartbeat_at = utcnow()
+            run.cursor = index + 1
+            if host is None:
+                run.ditolak += 1
+                _record_check(db, run, (seed.host or "")[:255], "ditolak",
+                              "host tidak valid", seed, None)
+                _write_checkpoint(run)
+                db.commit()
+                continue
+            ok, reason = filter_domain(host)
+            if not ok:
+                run.ditolak += 1
+                _record_check(db, run, host, "ditolak", reason, seed, None)
+                _write_checkpoint(run)
+                db.commit()
+                continue
+            domain = db.scalar(select(RintisDomain).where(RintisDomain.host == host))
+            if domain is not None and domain.candidate_id is not None:
+                # Observation tetap dicatat; kandidat tidak diduplikasi.
+                domain, candidate_id, _, _ = _accept(
+                    db, settings, run, seed, host, queue=False)
+                run.duplikat += 1
+                _record_check(db, run, host, "duplikat",
+                              "domain sudah pernah diterima", seed, domain)
             else:
-                run.diterima += 1
-                if candidate_id not in accepted_ids:
-                    accepted_ids.append(candidate_id)
-                _record_check(db, run, host, "diterima", reason, seed, domain)
-        _write_checkpoint(run)
-        db.commit()
+                domain, candidate_id, outcome, reason = _accept(
+                    db, settings, run, seed, host, queue)
+                if candidate_id is None:
+                    if outcome == "ditolak":
+                        run.ditolak += 1
+                        _record_check(db, run, host, "ditolak", reason, seed, domain)
+                    else:
+                        run.duplikat += 1
+                        _record_check(db, run, host, "duplikat", reason, seed, domain)
+                else:
+                    run.diterima += 1
+                    if candidate_id not in accepted_ids:
+                        accepted_ids.append(candidate_id)
+                    _record_check(db, run, host, "diterima", reason, seed, domain)
+            # Tulis kumulatif setiap item agar pause eksternal tidak kehilangan
+            # kandidat yang sudah diterima sebelum run berhenti.
+            run.candidate_ids = json.dumps(accepted_ids)
+            _write_checkpoint(run)
+            db.commit()
+        except Exception as exc:  # noqa: BLE001 - satu item gagal tidak boleh mengunci run
+            db.rollback()
+            # Kandidat item ini ikut rollback; ID yang sudah terlanjur masuk
+            # daftar tidak boleh tertinggal dan menunjuk baris lain saat resume.
+            accepted_ids = diterima_sebelum
+            run = db.get(RintisRun, run.id)
+            run.status = "gagal"
+            run.error = f"{type(exc).__name__}: {exc}"[:2000]
+            run.cursor = index
+            run.candidate_ids = json.dumps(accepted_ids)
+            run.finished_at = utcnow()
+            _write_checkpoint(run)
+            audit_fn(db, "rintis", "gagal_item", subjek=f"run#{run.id}",
+                     detail={"cursor": index, "error": run.error},
+                     user_id=run.user_id)
+            db.commit()
+            return {"run_id": run.id, "status": run.status, "error": run.error,
+                    "cursor": run.cursor}
     run.candidate_ids = json.dumps(accepted_ids)
     run.status = "selesai"
     run.finished_at = utcnow()
@@ -393,18 +458,51 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
             "duplikat": run.duplikat, "ditolak": run.ditolak,
             "candidate_ids": accepted_ids}
 
+def _claim_resume(db: Session, run_id: int, user_id: int | None) -> bool:
+    """CAS: hanya satu proses yang boleh melanjutkan run dijeda/gagal."""
+    values = {"status": "berjalan", "error": None, "finished_at": None}
+    if user_id is not None:
+        values["user_id"] = user_id
+    claimed = db.execute(
+        update(RintisRun).where(
+            RintisRun.id == run_id,
+            RintisRun.status.in_(("dijeda", "gagal")))
+        .values(**values)
+        .execution_options(synchronize_session=False))
+    if claimed.rowcount != 1:
+        db.rollback()
+        return False
+    db.commit()
+    return True
+
+
+def recover_stale_runs(db: Session, *, now: datetime | None = None,
+                       stale_seconds: int | None = None) -> int:
+    """Mark dead runs failed, preserving checkpoint for explicit resume."""
+    now = now or utcnow()
+    stale_seconds = 300 if stale_seconds is None else stale_seconds
+    if type(stale_seconds) is not int or stale_seconds <= 0:
+        raise ValueError("rintis_stale_seconds harus bilangan positif")
+    result = db.execute(update(RintisRun).where(
+        RintisRun.status == "berjalan",
+        (RintisRun.heartbeat_at.is_(None)
+         | (RintisRun.heartbeat_at < now - timedelta(seconds=stale_seconds)))
+    ).values(status="gagal", error="run terhenti; dilanjutkan manual",
+             finished_at=now).execution_options(synchronize_session=False))
+    db.commit()
+    return int(result.rowcount or 0)
+
 def start_run(db: Session, settings, adapter_slug: str = "fixture_domain",
               params: dict | None = None, user_id: int | None = None,
               queue: bool = True, resume_run_id: int | None = None) -> dict:
+    recover_stale_runs(db, stale_seconds=settings.rintis_stale_seconds)
+    reconcile_sources(db)
     if resume_run_id is not None:
         run = db.get(RintisRun, resume_run_id)
         if run is None:
             raise RintisConflict("run Rintis tidak ditemukan")
         if run.status not in ("dijeda", "gagal"):
             raise RintisConflict("hanya run dijeda/gagal yang bisa dilanjutkan")
-        run.status = "berjalan"
-        run.error = None
-        run.finished_at = None
         adapter_slug = run.adapter
         params = json.loads(run.params or "{}")
         if user_id is not None:
@@ -421,6 +519,10 @@ def start_run(db: Session, settings, adapter_slug: str = "fixture_domain",
         db.add(run)
         db.flush()
     adapter = adapter_for(db, adapter_slug, params or {}, settings.data_dir)
+    if resume_run_id is not None:
+        if not _claim_resume(db, run.id, user_id):
+            raise RintisConflict("run sudah dilanjutkan proses lain")
+        db.refresh(run)
     audit_fn(db, "rintis", "dimulai", subjek=f"run#{run.id}",
              detail={"adapter": adapter_slug, "cursor": run.cursor},
              user_id=user_id)
@@ -477,7 +579,10 @@ def list_domains(db: Session, page: int = 1, per_page: int = 50,
                       .offset((page - 1) * per_page).limit(per_page)).all()
     return {"total": total, "page": page, "items": [serialize_domain(d) for d in rows]}
 
-def list_runs(db: Session, page: int = 1, per_page: int = 25) -> dict:
+def list_runs(db: Session, page: int = 1, per_page: int = 25,
+              settings=None) -> dict:
+    if settings is not None:
+        recover_stale_runs(db, stale_seconds=settings.rintis_stale_seconds)
     query = select(RintisRun).order_by(RintisRun.id.desc())
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     page = max(1, page)

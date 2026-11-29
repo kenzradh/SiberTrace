@@ -42,6 +42,42 @@ def env(tmp_path):
     engine.dispose()
 
 
+def test_0007_migration_upgrades_existing_tilik_schema(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect
+
+    settings = Settings(_env_file=None, data_dir=str(tmp_path / "upgrade"),
+                        profile="simulasi")
+    engine = make_engine(str(settings.db_path))
+    try:
+        config = Config("sibertrace/alembic.ini")
+        config.set_main_option("script_location", "sibertrace/alembic")
+        config.set_main_option(
+            "sqlalchemy.url", f"sqlite:///{settings.db_path}".replace("%", "%%"))
+        command.upgrade(config, "0006_tilik_official_ref_unique")
+        before = inspect(engine)
+        assert "status_pemblokiran_resmi" not in {
+            column["name"] for column in before.get_columns("tilik_official_checks")}
+        assert "status_pemblokiran_resmi" not in {
+            column["name"] for column in before.get_columns("tilik_records")}
+
+        command.upgrade(config, "head")
+        after = inspect(engine)
+        for table in ("tilik_official_checks", "tilik_records"):
+            columns = {column["name"]: column for column in after.get_columns(table)}
+            assert columns["status_pemblokiran_resmi"]["nullable"] is False
+            assert "ix_%s_status_pemblokiran_resmi" % table not in {
+                index["name"] for index in after.get_indexes(table)}
+            with engine.connect() as connection:
+                value = connection.exec_driver_sql(
+                    f"SELECT status_pemblokiran_resmi FROM {table} LIMIT 1").scalar()
+                assert value is None or value == "belum_diketahui"
+        assert TilikRecord.__table__.c.status_pemblokiran_resmi.index is not True
+    finally:
+        engine.dispose()
+
+
 def _add(db, url: str, text: str = "", user=None, status: str = "kandidat_baru",
          simulasi: bool = True, key_suffix: str = "") -> tuple[Candidate, TilikRecord]:
     key = dedupe_key(url) + key_suffix
@@ -420,7 +456,7 @@ def test_api_resmi_memaksa_url_dan_sumber(env, monkeypatch):
         dipanggil["url"] = url
         return Respons()
 
-    monkeypatch.setattr("sibertrace.ssrf.fetch_guarded", fake_fetch)
+    monkeypatch.setattr("sibertrace.ssrf.fetch_isolated", fake_fetch)
     hasil = tilik_official.check_api(
         db, SimpleNamespace(profile="kompetisi"), rec, users[1].id)
     db.commit()
@@ -569,6 +605,27 @@ def test_impor_tanpa_status_duplikasi_tidak_menghapus_duplikat_global(env):
     assert hasil["diimpor"] == 1
     assert rec.status_verifikasi_resmi == "valid"
     assert rec.status_duplikasi_global == "duplikat"
+
+
+def test_impor_status_pemblokiran_resmi_terpisah(env):
+    settings, db, users = env
+    cand, rec = _add(db, "https://status-blokir.example/")
+    rows = tilik_official.parse_import({
+        "format": "manual", "url": cand.url_normatif,
+        "status_resmi": "ditolak", "status_duplikasi": "tidak_duplikat",
+        "status_pemblokiran_resmi": "diblokir", "sumber": "panitia",
+        "external_ref": "status-blokir-1"})
+    result = tilik_official.import_rows(db, settings, rows, users[1].id)
+    db.commit()
+    db.refresh(rec)
+    check = db.scalar(select(TilikOfficialCheck).where(
+        TilikOfficialCheck.candidate_id == cand.id))
+    db.refresh(rec)
+    assert result["hasil"][0]["status_pemblokiran_resmi"] == "diblokir"
+    assert check.status_verifikasi_resmi == "ditolak"
+    assert check.status_duplikasi_global == "tidak_duplikat"
+    assert check.status_pemblokiran_resmi == "diblokir"
+    assert rec.status_pemblokiran_resmi == "diblokir"
 
 
 def test_valid_resmi_tidak_membatalkan_duplikat_internal(env):
@@ -722,3 +779,25 @@ def test_status_resmi_ditolak_tidak_masuk_siap_kirim(env):
     rec.status_investigasi = "siap_dikirim"
     db.commit()
     assert tilik.pantau_ringkasan(db)["siap_dikirim"] == 0
+
+def test_kemiripan_internal_tidak_mengubah_status_kandidat(env):
+    _, db, users = env
+    teks = "slot gacor bonus deposit harian layanan pelanggan"
+    cand, rec = _add(db, "https://status-a.example/", text=teks)
+    _add(db, "https://status-b.example/", text=teks)
+    before = cand.status
+    hasil = tilik.check_duplicates(db, cand, user_id=users[0].id)
+    db.refresh(cand)
+    assert hasil["verdict"] == "kemiripan_konten"
+    # Kemiripan hanya indikasi internal; status kandidat tidak menjadi ilegal.
+    assert cand.status == before == "kandidat_baru"
+    assert rec.status_duplikasi_internal == "kemiripan_konten"
+
+def test_sidik_konten_rusak_tidak_membuat_pemeriksaan_gagal(env):
+    _, db, users = env
+    cand, rec = _add(db, "https://sidik-rusak.example/", text="teks uji")
+    rec.content_fingerprint = "bukan-hex"
+    db.commit()
+    hasil = tilik.check_duplicates(db, cand, user_id=users[0].id)
+    assert hasil["verdict"] == "unik"
+    assert rec.content_fingerprint == ""

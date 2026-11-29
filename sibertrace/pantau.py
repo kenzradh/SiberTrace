@@ -9,13 +9,13 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from . import mode_lock
 from .models import (Candidate, Evidence, PantauCase, PantauCheck,
                      PantauNotification, PantauWatch, ScanResult,
-                     TilikOfficialCheck, utcnow)
+                     TilikOfficialCheck, TilikRecord, utcnow)
 from .rekam import audit as audit_fn
 from .rintis import filter_domain
 
@@ -33,18 +33,8 @@ def _json(raw: str | None, default):
     return value if isinstance(value, type(default)) else default
 
 def official_block_status(db: Session, candidate_id: int | None) -> str:
-    if candidate_id is None:
-        return "belum_diketahui"
-    row = db.scalar(select(TilikOfficialCheck).where(
-        TilikOfficialCheck.candidate_id == candidate_id)
-        .order_by(TilikOfficialCheck.id.desc()))
-    if row is None:
-        return "belum_diketahui"
-    if row.status_verifikasi_resmi == "ditolak" or row.status_duplikasi_global == "duplikat":
-        return "diblokir"
-    if row.status_verifikasi_resmi == "valid":
-        return "valid"
-    return row.status_verifikasi_resmi or "belum_diketahui"
+    from .tilik_official import resolve_block_status
+    return resolve_block_status(db, candidate_id)
 
 def _latest_risk(db: Session, cid: int) -> float:
     from .models import RiskScore
@@ -283,7 +273,8 @@ def run_check(db: Session, settings, watch: PantauWatch,
         _notification(db, watch, "warn", "Pemeriksaan terkunci", reason)
     elif mode != "simulasi" and cand is not None:
         from .pipeline import start_pipeline
-        start_pipeline(db, [cand.id])
+        # Jangan commit di tengah: PantauCheck harus satu transaksi dengan job.
+        start_pipeline(db, [cand.id], commit=False)
         status = "dijadwalkan"
         result["pipeline"] = "dijadwalkan"
     else:
@@ -325,18 +316,62 @@ def run_check(db: Session, settings, watch: PantauWatch,
     return {"watch_id": watch.id, "status": status, "mode": mode,
             "result": result, "next_check_at": watch.next_check_at.isoformat()}
 
+def _claim_watch(db: Session, watch: PantauWatch, now) -> bool:
+    """Klaim atomik: pemanggil dengan snapshot basi tidak boleh memeriksa ulang."""
+    claim = db.execute(
+        update(PantauWatch).where(
+            PantauWatch.id == watch.id, PantauWatch.status == "aktif",
+            (PantauWatch.next_check_at.is_(None))
+            | (PantauWatch.next_check_at <= now))
+        .values(next_check_at=now + timedelta(hours=watch.interval_hours))
+        .execution_options(synchronize_session=False))
+    db.commit()
+    return claim.rowcount == 1
+
+def _fail_watch(db: Session, watch_id: int, error: Exception,
+                user_id: int | None, claimed_at) -> None:
+    """Kembalikan jadwal yang gagal agar pemeriksaan berikutnya mencoba lagi."""
+    watch = db.get(PantauWatch, watch_id)
+    if watch is not None and watch.status == "aktif":
+        checked = db.scalar(select(PantauCheck.id).where(
+            PantauCheck.watch_id == watch_id,
+            PantauCheck.checked_at >= claimed_at))
+        if checked is None:
+            watch.next_check_at = claimed_at
+    audit_fn(db, "pantau", "pemeriksaan_gagal", subjek=f"watch#{watch_id}",
+             detail={"error": f"{type(error).__name__}: {error}"[:500]},
+             user_id=user_id)
+    db.commit()
+
 def run_due(db: Session, settings, user_id: int | None = None,
             limit: int = 50) -> dict:
+    if type(limit) is not int or limit <= 0:
+        return {"diperiksa": 0, "gagal": 0, "terkunci": 0,
+                "notifikasi": 0, "hasil": []}
     now = utcnow()
     rows = db.scalars(select(PantauWatch).where(
         PantauWatch.status == "aktif",
         (PantauWatch.next_check_at.is_(None)) | (PantauWatch.next_check_at <= now))
-        .order_by(PantauWatch.next_check_at, PantauWatch.id).limit(max(1, min(500, limit)))
+        .order_by(PantauWatch.next_check_at, PantauWatch.id).limit(min(500, limit))
     ).all()
     before = db.scalar(select(func.count(PantauNotification.id))) or 0
-    hasil = [run_check(db, settings, watch, user_id=user_id) for watch in rows]
+    hasil = []
+    gagal = 0
+    for watch in rows:
+        watch_id = watch.id
+        if not _claim_watch(db, watch, now):
+            continue
+        try:
+            hasil.append(run_check(db, settings, watch, user_id=user_id))
+        except Exception as exc:  # noqa: BLE001 - satu watch gagal tidak menghentikan sisanya
+            db.rollback()
+            try:
+                _fail_watch(db, watch_id, exc, user_id, now)
+            except Exception:  # noqa: BLE001 - kompensasi gagal tidak boleh menghentikan batch
+                db.rollback()
+            gagal += 1
     after = db.scalar(select(func.count(PantauNotification.id))) or 0
-    return {"diperiksa": len(hasil),
+    return {"diperiksa": len(hasil), "gagal": gagal,
             "terkunci": sum(1 for item in hasil if item["status"] == "terkunci"),
             "notifikasi": max(0, after - before), "hasil": hasil}
 

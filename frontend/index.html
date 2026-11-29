@@ -4,14 +4,16 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SiberTrace — Telusuri Jejak, Lindungi Negeri</title>
 <link rel="stylesheet" href="/styles.css">
+<link rel="icon" href="data:,">
 </head>
 <body>
+<a class="skip-link" href="#app">Lewati ke konten utama</a>
 <header>
   <div class="logo">SIBER<span>TRACE</span></div>
   <div class="tagline">Telusuri Jejak, Lindungi Negeri</div>
   <div id="auth-slot"></div>
 </header>
-<nav id="nav" class="hidden">
+<nav id="nav" class="hidden" aria-label="Navigasi utama">
   <a data-p="/" href="#/">Kendali</a>
   <a data-p="/operasi" href="#/operasi">Operasi</a>
   <a data-p="/rintis" href="#/rintis">Rintis</a>
@@ -25,7 +27,8 @@
   <a data-p="/ai" href="#/ai">AI</a>
   <a data-p="/rekam" href="#/rekam">Rekam</a>
 </nav>
-<main id="app"><div class="card">Memuat…</div></main>
+<main id="app" tabindex="-1" aria-busy="false"><div class="card" role="status">Memuat…</div></main>
+<script src="/pages-ops.js" defer></script>
 <script src="/app.js" defer></script>
 </body>
 </html>

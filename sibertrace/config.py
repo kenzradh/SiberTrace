@@ -46,13 +46,13 @@ class Settings(BaseSettings):
     max_total_seconds: float = 30.0
     max_redirects: int = 3
     max_decompress_ratio: float = 20.0
-    network_isolation: bool = True
     network_breaker_threshold: int = 5
     pipeline_concurrency: int = 3
     pipeline_max_attempts: int = 3
     pipeline_version: int = 1
     retry_backoff_s: float = 1.0
     job_lease_seconds: int = 180
+    rintis_stale_seconds: int = 300
     max_text_chars: int = 200_000
 
     # AI

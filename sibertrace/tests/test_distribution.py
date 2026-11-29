@@ -15,4 +15,4 @@ def test_audit_release_version_matches_package():
     from sibertrace import __version__
     root = Path(__file__).resolve().parents[2]
     config = tomllib.loads((root / "pyproject.toml").read_text())
-    assert config["project"]["version"] == __version__ == "0.2.0"
+    assert config["project"]["version"] == __version__ == "1.0.0rc1"

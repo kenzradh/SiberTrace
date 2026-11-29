@@ -1,47 +1,39 @@
 # Lingkungan dependency teruji
 
-Snapshot Python 3.14 Linux, 2026-11-28. Ini inventaris lingkungan tes,
-**bukan lockfile portable atau bukti install bersih dari registry**.
-Mako berasal dari build development; jangan membuat lock rilis yang menyatakan
-semua versi berikut tersedia di registry publik.
+Lock rilis: `requirements.lock` (universal, dengan hash SHA256), dihasilkan
+dari `pyproject.toml` + extra `dev` memakai uv 0.13.8:
 
-```text
-alembic==1.18.4
-annotated-doc==0.0.4
-annotated-types==0.8.0
-anyio==4.12.1
-beautifulsoup4==4.15.0
-certifi==2026.7.22
-click==8.3.3
-fastapi==0.135.3
-greenlet==3.3.2
-h11==0.16.0
-httpcore==1.0.9
-httpx==0.28.1
-idna==3.18
-iniconfig==2.1.0
-mako==1.3.10.dev0
-markupsafe==3.0.3
-packaging==26.2
-pluggy==1.6.0
-pydantic==2.13.4
-pydantic-core==2.46.4
-pydantic-settings==2.14.2
-pygments==2.20.0
-pytest==9.1.1
-python-dotenv==1.2.1
-soupsieve==2.8.4
-sqlalchemy==2.0.48
-starlette==1.3.1
-typing-extensions==4.16.0
-typing-inspection==0.4.4
-uvicorn==0.38.0
+```bash
+uv pip compile pyproject.toml --extra dev --universal --generate-hashes \
+  -o requirements.lock
 ```
 
-Build wheel memakai setuptools lokal, offline. Wheel memuat frontend,
-fixture dan migrasi; smoke test tanpa source asli berhasil menjalankan
-migrasi/seed, `/healthz`, `/`, dan `/app.js`.
+Install bersih yang diuji pada Python 3.14 Linux:
 
-Sisa gate install: resolve dependency rilis dengan hash, unduh artefak dari
-registry tepercaya, lalu install bersih pada Python minimum dan versi produksi.
-Jangan menyamakan wheel extraction smoke test dengan pengujian pip resolver.
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.lock
+.venv/bin/pip install --no-deps -e .
+.venv/bin/python -m pytest -q
+```
+
+Hasil 2026-11-29: install lock + editable tanpa dependency resolution ulang
+berhasil, suite **659 passed in 45.39s** pada commit lock (`4b0e962`).
+Suite aktual tree kerja: **998 passed** (Python 3.14 lokal). Versi terpilih pada Python 3.14: fastapi 0.165.0,
+starlette 1.10.0, sqlalchemy 2.1.9, pydantic 2.14.4, cryptography 50.0.2,
+pytest 9.2.0. Lock universal menyertakan marker Python/platform; CI 3.11/3.13
+memakai file yang sama dan hijau pada run `46177682405`.
+
+CI (`.github/workflows/ci.yml`) memasang `requirements.lock` lalu
+`pip install --no-deps -e .` sebelum suite; matriks 3.11/3.13 menjadi bukti
+resolusi lock pada dua versi minimum/produksi. Wheel tetap dibangun dengan
+`pip wheel . --no-deps`.
+
+Sisa gate:
+
+- Lock harus di-regenerasi manual saat dependency berubah; belum ada job
+  pemeriksa freshness (CI akan gagal bila dependency baru tidak masuk lock
+  karena `--no-deps`, tetapi tidak memeriksa versi).
+- `uv` hanya alat pengembangan lokal, bukan dependency runtime/CI.
+- Install wheel dari registry dan upgrade drift database belum diuji ulang
+  pada putaran ini.

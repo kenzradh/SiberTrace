@@ -18,9 +18,9 @@ Setiap `POST /api/operasi/{id}/siklus` menjalankan satu siklus:
 
 1. Rintis memakai cursor `rintis_terakhir` dan `max_rintis_per_siklus`.
 2. URL tambahan diimpor (maksimal 1000), melewati Saring.
-3. Pipeline memproses kandidat baru hingga `max_kandidat_per_siklus`.
+3. Pipeline memproses kandidat baru hingga `max_kandidat_per_siklus`, dan kandidat terdaftar yang `updated_at` berubah diproses ulang. Versi attempt tersimpan sebelum kerja agar recovery tidak menggandakan antrean; perubahan sewaktu worker berjalan ditangkap siklus berikutnya.
 4. Mata menganalisis snapshot HTML yang belum punya hasil visual.
-5. Lacak menganalisis batch kandidat dan menyimpan relasi.
+5. Lacak menganalisis kandidat operasi yang berubah sejak analisis terakhir; membership dan statistik tetap per operasi walau bank Candidate bersama.
 6. Pantau memeriksa target jatuh tempo.
 7. `sidik_tilik_lapor` mencatat kesiapan Tilik: total, belum direview, siap
    dikirim, dan jumlah laporan. Tahap ini **tidak** menyetujui, mengirim, atau

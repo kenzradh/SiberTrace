@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import pytest
 from types import SimpleNamespace
 
 import pytest
@@ -84,6 +86,63 @@ def test_mata_ekstraksi_visual_dan_idempoten(env):
         assert r.json()["sidik_visual"] == hasil["sidik_visual"]
 
 
+def test_mata_payload_besar_hash_sesuai_konten_tersimpan(env):
+    _, app, _ = env
+    with app.state.session_factory() as db:
+        cand = _snapshot(db, "mata-payload-besar.id",
+                         "<html><head><title>" + "A" * 20_000
+                         + "</title></head><body>ok</body></html>")
+        result = mata.analyze_candidate(db, cand, user_id=None, store=True)
+        db.commit()
+        evidence = db.scalar(select(Evidence).where(
+            Evidence.candidate_id == cand.id, Evidence.jenis == "mata"))
+        stored = evidence.konten_text.encode("utf-8")
+        assert json.loads(stored)
+        assert hashlib.sha256(stored).hexdigest() == evidence.hash_sha256
+
+
+def test_mata_payload_di_atas_batas_diringkas_valid_dan_tidak_lengkap():
+    data = {"judul": "J" * 400000, "heading": ["H" * 1000] * 100,
+            "gambar": ["G" * 1000] * 100, "warna": ["#fff"],
+            "teks": "T" * 400000, "sidik_visual": "0" * 16,
+            "ocr": {"tersedia": False, "alasan": "terkunci"}}
+    payload, dipotong = mata._bounded_payload(data)
+    assert dipotong is True
+    assert len(payload.encode()) <= mata.PAYLOAD_LIMIT
+    assert json.loads(payload)["sidik_visual"] == data["sidik_visual"]
+
+
+def test_mata_tidak_menganggap_bukti_lama_terpotong_idempoten(env):
+    _, app, _ = env
+    with app.state.session_factory() as db:
+        cand = _snapshot(db, "mata-legacy-truncated.id",
+                         "<html><head><title>" + "B" * 20_000
+                         + "</title></head><body>ok</body></html>")
+        hasil = mata.extract(mata._latest_html(db, cand))
+        payload = json.dumps(hasil, ensure_ascii=False, sort_keys=True)
+        digest = hashlib.sha256(payload.encode()).hexdigest()
+        legacy = Evidence(candidate_id=cand.id, jenis="mata",
+                          judul="legacy", konten_text=payload[:12000],
+                          hash_sha256=digest, sumber=cand.url_normatif,
+                          metode="analisis_html_lokal")
+        db.add(legacy)
+        db.commit()
+
+        mata.analyze_candidate(db, cand, store=True)
+        db.commit()
+        mata.analyze_candidate(db, cand, store=True)
+        db.commit()
+        evidence = db.scalars(select(Evidence).where(
+            Evidence.candidate_id == cand.id, Evidence.jenis == "mata")
+            .order_by(Evidence.id)).all()
+        assert len(evidence) == 2
+        assert evidence[0].konten_text == payload[:12000]
+        assert json.loads(evidence[1].konten_text) == hasil
+        assert hashlib.sha256(evidence[1].konten_text.encode()).hexdigest() == \
+            evidence[1].hash_sha256
+        assert len(evidence[1].konten_text.encode("utf-8")) > 12_000
+
+
 def test_operasi_satu_bank_dan_siklus_terbatas(env):
     settings, app, _ = env
     with app.state.session_factory() as db:
@@ -138,6 +197,85 @@ def test_operasi_satu_bank_dan_siklus_terbatas(env):
 
         # Tidak ada bank kandidat kedua: semua temuan operasi ada di Candidate.
         assert db.scalar(select(func.count(Candidate.id))) == after
+
+
+def test_operasi_gagal_rintis_tidak_menyelesaikan_tahap(env, monkeypatch):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        op = operasi.create(db, {
+            "nama": "Operasi Rintis Gagal",
+            "config": {"mesin": {"rintis": True, "impor": False,
+                                  "pipeline": False, "mata": False,
+                                  "lacak": False, "pantau": False}},
+        }, settings)
+
+        def failed_run(*args, **kwargs):
+            return {"run_id": 987, "status": "gagal", "error": "fixture"}
+
+        monkeypatch.setattr(operasi.rintis, "start_run", failed_run)
+        with pytest.raises(operasi.OperationError, match="Rintis gagal"):
+            operasi.run_cycle(db, settings, op.id)
+        detail = operasi.detail(db, op.id)
+        assert detail["status"] == "gagal"
+        assert detail["checkpoint"].get("rintis_terakhir", 0) == 0
+        rintis_events = [e["status"] for e in detail["events"]
+                         if e["stage"] == "rintis"]
+        assert rintis_events == ["gagal", "berjalan"]
+        assert not any(e["stage"] == "saring_sisir_nalar_jejak_bukti"
+                       for e in detail["events"])
+
+
+def test_operasi_pause_dari_rintis_tetap_jeda_dan_simpan_cursor(env, monkeypatch):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        op = operasi.create(db, {
+            "nama": "Operasi Rintis Jeda",
+            "config": {"mesin": {"rintis": True, "impor": False,
+                                  "pipeline": False, "mata": False,
+                                  "lacak": False, "pantau": False}},
+            "limits": {"max_rintis_per_siklus": 2},
+        }, settings)
+        original = operasi.rintis.start_run
+
+        def pause_run(db_, settings_, *args, **kwargs):
+            result = original(db_, settings_, *args, **kwargs)
+            return {**result, "status": "dijeda", "cursor": 1}
+
+        monkeypatch.setattr(operasi.rintis, "start_run", pause_run)
+        result = operasi.run_cycle(db, settings, op.id)
+        events = operasi.detail(db, op.id)["events"]
+        assert result["operation"]["status"] == "dijeda"
+        assert result["operation"]["checkpoint"]["rintis_terakhir"] == 1
+        assert any(e["stage"] == "rintis" and e["status"] == "dijeda"
+                   for e in events)
+        rintis_events = [e["status"] for e in events if e["stage"] == "rintis"]
+        assert rintis_events == ["dijeda", "berjalan"]
+        assert not any(e["stage"] == "siklus" and e["status"] == "selesai"
+                       for e in events)
+
+
+def test_operasi_retry_menghapus_metadata_gagal_saat_mulai(env, monkeypatch):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        op = operasi.create(db, {
+            "nama": "Operasi Retry",
+            "config": {"mesin": {"rintis": True, "impor": False,
+                                  "pipeline": False, "mata": False,
+                                  "lacak": False, "pantau": False}},
+        }, settings)
+
+        monkeypatch.setattr(operasi.rintis, "start_run",
+                            lambda *a, **kw: {"status": "gagal", "error": "uji"})
+        with pytest.raises(operasi.OperationError):
+            operasi.run_cycle(db, settings, op.id)
+
+        monkeypatch.setattr(operasi.rintis, "start_run",
+                            lambda *a, **kw: {"status": "selesai", "cursor": 0})
+        operasi.run_cycle(db, settings, op.id)
+        detail = operasi.detail(db, op.id)
+        assert detail["status"] == "berjalan"
+        assert detail["error"] is None
+        assert detail["finished_at"] is None
 
 
 def test_operasi_impor_mode_nyata_dan_checkpoint_jeda(env, monkeypatch):

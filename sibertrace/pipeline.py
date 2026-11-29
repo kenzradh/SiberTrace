@@ -90,20 +90,14 @@ def run_sisir(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
     else:
         if not mode_lock.network_allowed(db, settings.profile):
             raise StageError("akses jaringan tidak diizinkan (izin/kill switch)")
-        from .ssrf import NetworkBlocked, fetch_guarded, fetch_isolated
+        from .ssrf import NetworkBlocked, fetch_isolated
         breaker = settings.network_breaker
         try:
             breaker.check()
-            if settings.network_isolation:
-                res = fetch_isolated(cand.url_normatif, settings.max_response_bytes,
-                                     settings.timeout_s, settings.max_redirects,
-                                     settings.max_total_seconds,
-                                     settings.max_decompress_ratio)
-            else:
-                res = fetch_guarded(cand.url_normatif, settings.max_response_bytes,
-                                    settings.timeout_s, settings.max_redirects,
-                                    max_total_seconds=settings.max_total_seconds,
-                                     max_decompress_ratio=settings.max_decompress_ratio)
+            res = fetch_isolated(cand.url_normatif, settings.max_response_bytes,
+                                 settings.timeout_s, settings.max_redirects,
+                                 settings.max_total_seconds,
+                                 settings.max_decompress_ratio)
             if res.status >= 500:
                 breaker.failure()
             else:
@@ -188,6 +182,7 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
         raise StageError("hasil Sisir belum tersedia")
     data = json.loads(scan.data or "{}")
     ai_dict = None
+    ai_reserved = False
 
     # Provider dari konfigurasi admin (DB), bukan hanya default env.
     row = db.get(SystemSetting, "ai.provider")
@@ -208,6 +203,8 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
         budget_ok = _ai_daily_tokens(db) < settings.ai_daily_token_budget
         selected = []
         blocked_reason = "provider nonaktif/tidak tersedia"
+        from .ai_budget import usage_today
+        budget_path = settings.db_path.with_suffix(".ai-budget.sqlite3")
         for target in targets:
             slug = target["slug"]
             if slug in ("", "none"):
@@ -223,6 +220,14 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
             if prov_row is None or not prov_row.enabled or not prov_row.available:
                 blocked_reason = "provider nonaktif/tidak tersedia"
                 continue
+            if prov_row.budget_daily_tokens > 0:
+                scope = f"provider:{slug}"
+                spent = usage_today(budget_path, (scope,))[scope]
+                estimate = (2 * min(settings.ai_max_chars, prov_row.max_input_tokens) * 4
+                            + 4096 + prov_row.max_output_tokens)
+                if estimate > prov_row.budget_daily_tokens - spent:
+                    blocked_reason = f"anggaran harian provider habis: {slug}"
+                    continue
             selected.append((target, prov_row))
         if not budget_ok:
             ai_dict = {"status": "diabaikan", "provider": provider_slug,
@@ -235,19 +240,26 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
                        "alasan": blocked_reason}
         else:
             from .ai import provider_from_row
-            from .ai_budget import reserve_daily_tokens
+            from .ai_budget import reserve_many
             # ponytail: conservative admission units for every titled target,
             # not verified vendor billing; charge full reservation, never refund.
             base = 2 * settings.ai_max_chars * 4 + 4096 + settings.ai_max_output_tokens
-            reserved = base * len(selected)
+            reservations = [("global", base * len(selected),
+                             max(0, settings.ai_daily_token_budget - _ai_daily_tokens(db)))]
+            for target, prov_row in selected:
+                if prov_row.budget_daily_tokens > 0:
+                    amount = (2 * min(settings.ai_max_chars, prov_row.max_input_tokens) * 4
+                              + 4096 + prov_row.max_output_tokens)
+                    reservations.append((f"provider:{target['slug']}", amount,
+                                         prov_row.budget_daily_tokens))
+            reserved = sum(amount for _scope, amount, _limit in reservations)
             try:
-                charged = reserve_daily_tokens(
-                    settings.db_path.with_suffix(".ai-budget.sqlite3"), amount=reserved,
-                    limit=max(0, settings.ai_daily_token_budget - _ai_daily_tokens(db)))
-                if charged is None:
+                charges = reserve_many(budget_path, reservations)
+                if charges is None:
                     ai_dict = {"status": "diabaikan", "provider": provider_slug,
                                "alasan": "anggaran tidak cukup untuk reservasi penuh"}
                 else:
+                    ai_reserved = True
                     primary_slug = selected[0][0]["slug"]
                     ai_dict = None
                     for target, prov_row in selected:
@@ -272,7 +284,7 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
                     ai_dict = ai_dict or {"status": "error", "provider": provider_slug,
                                           "alasan": "tidak ada target AI yang dapat dipanggil"}
                     ai_dict["reserved_tokens"] = reserved
-                    ai_dict["daily_charged"] = charged
+                    ai_dict["daily_charged"] = charges["global"]
             except Exception as e:  # noqa: BLE001
                 ai_dict = {"status": "error", "provider": provider_slug,
                            "alasan": f"error provider: {e}"}
@@ -287,7 +299,7 @@ def run_nalar(db: Session, cand: Candidate, job: Job, settings, fixtures: dict) 
         db.add(AIAnalysis(
             candidate_id=cand.id, provider=provider_slug,
             model=(ai_dict or {}).get("model", ""),
-            prompt_version="v1-reserved" if (ai_dict or {}).get("reserved_tokens") else "v1",
+            prompt_version="v1-reserved" if ai_reserved else "v1",
             input_hash=hashlib.sha256((data.get("teks", "")[:4000]).encode()).hexdigest(),
             status=(ai_dict or {}).get("status", "diabaikan"),
             kategori=(ai_dict or {}).get("kategori"),
@@ -441,7 +453,8 @@ def ensure_investigation(db: Session, cand: Candidate,
 
 
 def start_pipeline(db: Session, candidate_ids: list[int],
-                   pipeline_version: int = PIPELINE_VERSION) -> dict:
+                   pipeline_version: int = PIPELINE_VERSION,
+                   commit: bool = True) -> dict:
     dibuat = 0
     for cid in candidate_ids:
         cand = db.get(Candidate, cid)
@@ -465,7 +478,8 @@ def start_pipeline(db: Session, candidate_ids: list[int],
                 pass
         audit_fn(db, "pipeline", "dijalankan", subjek=f"cand#{cid}",
                  detail={"stages": STAGES, "pipeline_version": pipeline_version})
-    db.commit()
+    if commit:
+        db.commit()
     return {"jobs_dibuat": dibuat}
 
 

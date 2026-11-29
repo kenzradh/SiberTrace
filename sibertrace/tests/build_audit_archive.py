@@ -8,15 +8,18 @@ import zipfile
 def main():
     root = Path(__file__).resolve().parents[2]
     names = {"README.md", "pyproject.toml", ".env.example", ".gitignore",
-             "AUDIT-IMPLEMENTASI.md", "HASIL-PENGUJIAN.md", "PROGRES.md", "CHANGELOG.md"}
+             "AUDIT-IMPLEMENTASI.md", "HASIL-PENGUJIAN.md", "PROGRES.md", "CHANGELOG.md",
+             "docs/RELEASE-OFFLINE-RC1.md"}
     for pattern in ("sibertrace/*.py", "sibertrace/routers/*.py", "sibertrace/alembic.ini", "sibertrace/alembic/*.py",
                     "sibertrace/alembic/*.mako", "sibertrace/alembic/versions/*.py",
                     "sibertrace/data/fixtures/*.json", "sibertrace/tests/*.py",
                     "sibertrace/tests/*.mjs", "frontend/*.html", "frontend/*.js", "frontend/*.css"):
         names.update(str(path.relative_to(root)) for path in root.glob(pattern))
     names.update("docs/" + name for name in (
-        "ARSITEKTUR-AI.md", "ARSITEKTUR-INVESTIGASI.md", "BACKUP-RESTORE.md",
-        "OPERASIONAL-TIM.md", "PERFORMA.md", "ROADMAP-HACKATHON.md",
+        "AI-9ROUTER.md", "ARSITEKTUR-AI.md", "ARSITEKTUR-INVESTIGASI.md",
+        "BACKUP-RESTORE.md",
+        "LACAK.md", "OPERASI.md", "OPERASIONAL-TIM.md", "PANTAU.md",
+        "PERFORMA.md", "RINTIS.md", "ROADMAP-HACKATHON.md", "STATUS-FITUR.md",
         "TILIK.md",
         "STRATEGI-KOMPETISI.md", "STRATEGI-SUMBER-DATA.md", "SECURITY-FINDINGS.md",
         "REMEDIATION.md", "AUTHORIZATION.md", "DEPENDENCY-ENVIRONMENT.md"))
@@ -28,7 +31,7 @@ def main():
         assert not any(part in {"__pycache__", ".git", "evidence"} for part in path.parts), name
         assert path.suffix not in {".db", ".sqlite3", ".pyc", ".zip"}, name
     manifest = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
-    destination = root / "dist" / "sibertrace-audit-v0.2.0.zip"
+    destination = root / "dist" / "sibertrace-audit-v1.0.0rc1.zip"
     destination.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name in names:

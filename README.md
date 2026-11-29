@@ -21,7 +21,8 @@ website ilegal **unik, valid, ber-bukti kuat** dalam 24 jam kompetisi.
 - Backend: FastAPI + SQLAlchemy 2 + SQLite (Alembic), Pydantic v2.
 - Frontend: static SPA (vanilla JS), served oleh FastAPI.
 - AI: adapter OpenAI-compatible (termasuk 9Router) dan DeepSeek dengan pusat
-  penyedia, routing per tugas, fallback, health, Playground, dan estimasi biaya;
+  penyedia, routing per tugas, fallback, health, Playground, budget global + provider,
+  dan estimasi biaya;
   deterministik dahulu, AI opsional. Kunci API terenkripsi terpisah dari DB.
 - Mode default: `simulasi` (zero jaringan; fixture lokal).
 
@@ -50,9 +51,9 @@ python -m sibertrace.tilik_sim --n 120 --seed 7  # simulator Tilik offline
 
 ## Sumber data & mode
 
-Python >=3.11. Jalankan dari distribusi source yang menyertakan `frontend/`;
-wheel standalone belum menjadi jalur rilis terverifikasi. Status acceptance
-audit dan batas tersisa tercatat di `docs/REMEDIATION.md`.
+Python >=3.11. Distribusi source dan wheel memuat `frontend/`; wheel build/install
+terisolasi sudah diverifikasi lokal. Status acceptance dan batas tersisa tercatat
+di `docs/STATUS-FITUR.md` dan `docs/REMEDIATION.md`.
 
 - `simulasi`: pipeline hanya membaca fixture lokal (`sibertrace/data/fixtures/sites.json`).
 - `investigasi`: Sisir memakai fetch guard SSRF (whitelist IP publik, redirect
@@ -85,7 +86,9 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
 
 ## Keamanan
 
-- Sesi: cookie HttpOnly+SameSite=Lax, token acak 32B, TTL 12 jam.
+- Sesi: cookie HttpOnly+SameSite=Lax, token acak 32B, TTL memakai `session_ttl_s`.
+- Lockout: password salah ter-throttle lintas sumber; password benar dapat memulihkan
+  akun saat lockout aktif dan menghapus state lockout akun.
 - Password: PBKDF2-HMAC-SHA256 (210k iterasi).
 - SSRF: blok loopback/private/link-local/reserved/CGNAT; revalidasi
   redirect; batas 512 KB; timeout 10s.
@@ -97,12 +100,12 @@ Dataset sintetis berlabel `simulasi=true`; tidak ada bukti nyata palsu.
 ## Status verifikasi
 
 Semua angka di `HASIL-PENGUJIAN.md` berasal dari eksekusi nyata. Snapshot
-2026-11-29: suite **889 passed, 0 failed, 54,598 s** (Python 3.14 lokal), browser
-smoke **12 halaman PASS**, wheel build dan migrasi fresh ke
-`0006_tilik_official_ref_unique` lulus. CI GitHub Actions commit `0d4175f`
-hijau ([run 46186595802](https://github.com/kenzradh/SiberTrace/actions/runs/46186595802):
-test 3.11/3.13, browser, wheel); release workflow baru berjalan saat tag.
-
+2026-11-29: suite tree kerja **998 passed** (Python 3.14 lokal), browser
+E2E impor kandidat baru → pipeline → review → draf → ekspor PASS di namespace offline,
+smoke 12 rute, wheel build/install terisolasi, dan migrasi fresh ke
+`0010_rintis_run_heartbeat` lulus. CI tree kerja belum tersedia; CI historis
+`825ea93` bukan bukti perubahan lokal ini. Review independen RV-006 selesai;
+F1–F6 `VERIFIED` pada `0d4175f`.
 Tilik hanya memberi indikasi internal; status duplikat/verifikasi resmi tetap
 `BELUM DIKETAHUI` sampai hasil panitia diimpor melalui jalur sah. Tidak ada
 submit otomatis atau akses akun peserta lain. Sumber publik Rintis, crawling

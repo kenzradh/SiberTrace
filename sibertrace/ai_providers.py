@@ -7,8 +7,10 @@ terpisah dari SSRF crawler, dan hanya aktif jika admin mengizinkan uji jaringan.
 from __future__ import annotations
 
 import ipaddress
+import http.client
 import json
 import socket
+import ssl
 import time
 from dataclasses import dataclass
 from datetime import timedelta
@@ -35,6 +37,14 @@ class ProviderFetchError(RuntimeError):
     def __init__(self, status: int, pesan: str):
         super().__init__(pesan)
         self.status = status
+
+
+@dataclass(frozen=True)
+class EgressTarget:
+    base: str
+    host: str
+    port: int
+    ips: tuple[str, ...]
 
 
 @dataclass
@@ -82,10 +92,12 @@ def validate_base_url(base: str, *, allow_loopback: bool) -> str:
     raise ProviderConfigError("Base URL remote wajib HTTPS; HTTP hanya untuk loopback yang disetujui")
 
 
-def egress_guard(base: str, *, allow_loopback: bool) -> str:
-    """Validasi tujuan sebelum koneksi: resolusi DNS harus publik (atau loopback sah)."""
+def egress_target(base: str, *, allow_loopback: bool) -> EgressTarget:
+    """Validasi DNS sekali dan simpan IP yang akan dipakai saat koneksi."""
     base = validate_base_url(base, allow_loopback=allow_loopback)
-    host = urlsplit(base).hostname or ""
+    url = urlsplit(base)
+    host = url.hostname or ""
+    port = url.port or (443 if url.scheme == "https" else 80)
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError as e:
@@ -101,7 +113,12 @@ def egress_guard(base: str, *, allow_loopback: bool) -> str:
             raise ProviderFetchError(0, f"tujuan provider ditolak: {alasan}")
     if not infos:
         raise ProviderFetchError(0, "DNS provider tidak menghasilkan alamat")
-    return base
+    return EgressTarget(base, host, port,
+                        tuple(dict.fromkeys(info[4][0] for info in infos)))
+
+
+def egress_guard(base: str, *, allow_loopback: bool) -> str:
+    return egress_target(base, allow_loopback=allow_loopback).base
 
 
 def _map_http_error(status: int) -> str:
@@ -113,19 +130,43 @@ def _map_http_error(status: int) -> str:
     }.get(status, f"provider mengembalikan status {status}")
 
 
-def _request_json(url: str, *, headers: dict, timeout: float):
-    import httpx
-
-    with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=False) as client:
-        with client.stream("GET", url, headers=headers) as resp:
-            if resp.status_code >= 400:
-                raise ProviderFetchError(resp.status_code, _map_http_error(resp.status_code))
-            chunks, total = [], 0
-            for chunk in resp.iter_bytes():
-                total += len(chunk)
-                if total > CATALOG_LIMIT_BYTES:
-                    raise ProviderFetchError(0, "respons katalog melebihi batas ukuran")
-                chunks.append(chunk)
+def _request_json(url: str, *, headers: dict, timeout: float,
+                  target: EgressTarget):
+    parsed = urlsplit(url)
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    if (parsed.scheme not in ("http", "https") or parsed.hostname != target.host
+            or parsed.scheme != urlsplit(target.base).scheme or port != target.port):
+        raise ProviderFetchError(0, "URL tidak cocok dengan target provider")
+    ip = target.ips[0]
+    address = ipaddress.ip_address(ip)
+    if parsed.scheme == "https":
+        class PinnedHTTPSConnection(http.client.HTTPSConnection):
+            def connect(self):
+                sock = socket.create_connection((ip, target.port), self.timeout)
+                self.sock = self._context.wrap_socket(sock, server_hostname=target.host)
+        conn = PinnedHTTPSConnection(target.host, target.port, timeout=timeout,
+                                     context=ssl.create_default_context())
+    elif address.is_loopback and parsed.hostname in LOOPBACK:
+        conn = http.client.HTTPConnection(ip, target.port, timeout=timeout)
+    else:
+        raise ProviderFetchError(0, "HTTP hanya diizinkan untuk loopback")
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    request_headers = {**headers, "Host": parsed.netloc}
+    try:
+        conn.request("GET", path, headers=request_headers)
+        resp = conn.getresponse()
+        if 300 <= resp.status < 400:
+            raise ProviderFetchError(resp.status, "redirect provider tidak diizinkan")
+        if resp.status >= 400:
+            raise ProviderFetchError(resp.status, _map_http_error(resp.status))
+        body = resp.read(CATALOG_LIMIT_BYTES + 1)
+        if len(body) > CATALOG_LIMIT_BYTES:
+            raise ProviderFetchError(0, "respons katalog melebihi batas ukuran")
+        chunks = [body]
+    finally:
+        conn.close()
     try:
         return json.loads(b"".join(chunks).decode("utf-8", "replace"))
     except ValueError as e:
@@ -222,10 +263,10 @@ def check_connection(db, settings: Settings, provider: AIProvider) -> dict:
         return {"ok": True, "mode": "mock", "status": "mock", "model_count": 0,
                 "pesan": "Mode simulasi/uji jaringan nonaktif: koneksi tidak dikirim"}
     try:
-        base = egress_guard(provider.endpoint, allow_loopback=provider.koneksi == "lokal")
+        target = egress_target(provider.endpoint, allow_loopback=provider.koneksi == "lokal")
         t0 = time.monotonic()
-        payload = _request_json(catalog_url(base), headers=_headers(provider, key),
-                                timeout=min(provider.timeout_s, 15.0))
+        payload = _request_json(catalog_url(target.base), headers=_headers(provider, key),
+                                timeout=min(provider.timeout_s, 15.0), target=target)
         models = parse_catalog(payload)
         return {"ok": True, "mode": "jaringan", "status": "ok",
                 "model_count": len(models),
@@ -251,10 +292,10 @@ def discover(db, settings: Settings, provider: AIProvider) -> tuple[list[Catalog
     except SecretStoreError as e:
         raise ProviderFetchError(
             0, "API key tersimpan tidak dapat didekripsi; pasang ulang key") from e
-    base = egress_guard(provider.endpoint, allow_loopback=provider.koneksi == "lokal")
+    target = egress_target(provider.endpoint, allow_loopback=provider.koneksi == "lokal")
     try:
-        payload = _request_json(catalog_url(base), headers=_headers(provider, key),
-                                timeout=min(provider.timeout_s, 20.0))
+        payload = _request_json(catalog_url(target.base), headers=_headers(provider, key),
+                                timeout=min(provider.timeout_s, 20.0), target=target)
     except ProviderFetchError:
         raise
     except Exception as e:  # noqa: BLE001
