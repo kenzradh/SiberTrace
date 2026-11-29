@@ -178,7 +178,7 @@ async function render() {
     const pageRoot = document.createElement("div");
     await (pages[path] || pageKendali)(pageRoot);
     if (renderId !== renderSequence) return;
-    app.replaceChildren(...pageRoot.childNodes);
+    app.replaceChildren(pageRoot);
     app.setAttribute("aria-busy", "false");
     const heading = app.querySelector("h1");
     if (heading) {
