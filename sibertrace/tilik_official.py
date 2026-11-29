@@ -24,6 +24,7 @@ from .urls import dedupe_key, normalize_url, validate_competition_url
 MAX_ROWS = 2000
 VALID_RESMI = {"belum_diketahui", "menunggu", "valid", "ditolak", "duplikat"}
 VALID_DUPLIKAT = {"belum_diketahui", "tidak_duplikat", "duplikat"}
+VALID_BLOCK = {"belum_diketahui", "diblokir", "tidak_diblokir"}
 
 
 class OfficialError(ValueError):
@@ -73,16 +74,20 @@ def _row(raw: dict, sumber: str, jenis: str) -> dict:
     resmi = status_mentah.strip()
     dup = str(raw.get("status_duplikasi") or raw.get("status_duplikasi_global")
               or "belum_diketahui").strip()
+    block = str(raw.get("status_pemblokiran_resmi") or "belum_diketahui").strip()
     if resmi not in VALID_RESMI:
         raise OfficialError(f"status_resmi tidak dikenal: {resmi}")
     if dup not in VALID_DUPLIKAT:
         raise OfficialError(f"status_duplikasi tidak dikenal: {dup}")
+    if block not in VALID_BLOCK:
+        raise OfficialError(f"status_pemblokiran_resmi tidak dikenal: {block}")
     if resmi == "duplikat":
         dup = "duplikat"
     if resmi == "valid" and dup == "duplikat":
         raise OfficialError("status valid tidak boleh sekaligus duplikat")
     return {
         "url": url, "status_resmi": resmi, "status_duplikasi": dup,
+        "status_pemblokiran_resmi": block,
         "alasan": str(raw.get("alasan") or raw.get("reason") or "")[:2000],
         "sumber": str(raw.get("sumber") or sumber)[:256],
         "sumber_jenis": jenis,
@@ -120,7 +125,8 @@ def parse_import(payload: dict) -> list[dict]:
             if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
                 raise OfficialError("CSV wajib memiliki header url")
             known = {"url", "status_resmi", "status_verifikasi_resmi",
-                     "status_duplikasi", "status_duplikasi_global", "alasan",
+                     "status_duplikasi", "status_duplikasi_global",
+                     "status_pemblokiran_resmi", "alasan",
                      "reason", "sumber", "external_ref"}
             if not set(reader.fieldnames).issubset(known):
                 raise OfficialError("CSV memiliki kolom tidak dikenal")
@@ -166,7 +172,8 @@ def import_rows(db: Session, settings, rows: list[dict], user_id: int | None) ->
             raise OfficialError("hasil resmi untuk data simulasi ditolak pada profil non-simulasi")
         if row["external_ref"]:
             ref_key = (row["sumber"], row["external_ref"])
-            current = (cand.id, row["status_resmi"], row["status_duplikasi"])
+            current = (cand.id, row["status_resmi"], row["status_duplikasi"],
+                       row["status_pemblokiran_resmi"])
             prior = seen.get(ref_key)
             if prior is not None:
                 if prior != current:
@@ -181,7 +188,9 @@ def import_rows(db: Session, settings, rows: list[dict], user_id: int | None) ->
             if existing is not None:
                 if (existing.candidate_id != cand.id
                         or existing.status_verifikasi_resmi != row["status_resmi"]
-                        or existing.status_duplikasi_global != row["status_duplikasi"]):
+                        or existing.status_duplikasi_global != row["status_duplikasi"]
+                        or existing.status_pemblokiran_resmi
+                        != row["status_pemblokiran_resmi"]):
                     raise OfficialError(
                         "external_ref sudah dipakai untuk hasil berbeda")
                 duplicates.append(row["external_ref"])
@@ -197,7 +206,9 @@ def import_rows(db: Session, settings, rows: list[dict], user_id: int | None) ->
         check = TilikOfficialCheck(
             tilik_id=rec.id, candidate_id=cand.id, url=row["url"],
             status_duplikasi_global=row["status_duplikasi"],
-            status_verifikasi_resmi=row["status_resmi"], alasan=row["alasan"],
+            status_verifikasi_resmi=row["status_resmi"],
+            status_pemblokiran_resmi=row["status_pemblokiran_resmi"],
+            alasan=row["alasan"],
             sumber=row["sumber"], sumber_jenis=row["sumber_jenis"],
             external_ref=row["external_ref"],
             data_mentah=json.dumps(row["data_mentah"], ensure_ascii=False)[:4000],
@@ -215,27 +226,33 @@ def import_rows(db: Session, settings, rows: list[dict], user_id: int | None) ->
             if existing is not None and existing.external_ref:
                 if (existing.candidate_id != cand.id
                         or existing.status_verifikasi_resmi != row["status_resmi"]
-                        or existing.status_duplikasi_global != row["status_duplikasi"]):
+                        or existing.status_duplikasi_global != row["status_duplikasi"]
+                        or existing.status_pemblokiran_resmi
+                        != row["status_pemblokiran_resmi"]):
                     raise OfficialError(
                         "external_ref bentrok untuk hasil berbeda") from exc
                 duplicates.append(row["external_ref"])
                 continue
             raise OfficialError("external_ref bentrok saat impor") from exc
-        # Hasil "belum_diketahui" tidak boleh menurunkan status yang sudah resmi.
+        # "belum_diketahui" tidak boleh menurunkan status yang sudah resmi.
         if row["status_resmi"] != "belum_diketahui":
             rec.status_verifikasi_resmi = row["status_resmi"]
         if row["status_duplikasi"] != "belum_diketahui":
             rec.status_duplikasi_global = row["status_duplikasi"]
+        if row["status_pemblokiran_resmi"] != "belum_diketahui":
+            rec.status_pemblokiran_resmi = row["status_pemblokiran_resmi"]
         rec.last_official_check_at = now
         rec.official_source = row["sumber"]
         rec.official_checked_by = user_id
         tilik.refresh_priority(db, rec, cand)
         audit_fn(db, "tilik", "impor_resmi", subjek=f"cand#{cand.id}",
-                 detail={"status": row["status_resmi"], "duplikasi": row["status_duplikasi"],
-                         "sumber": row["sumber"], "jenis": row["sumber_jenis"]},
+                  detail={"status": row["status_resmi"], "duplikasi": row["status_duplikasi"],
+                          "pemblokiran": row["status_pemblokiran_resmi"],
+                          "sumber": row["sumber"], "jenis": row["sumber_jenis"]},
                  user_id=user_id)
         hasil.append({"candidate_id": cand.id, "status_verifikasi_resmi": row["status_resmi"],
-                      "status_duplikasi_global": row["status_duplikasi"]})
+                      "status_duplikasi_global": row["status_duplikasi"],
+                      "status_pemblokiran_resmi": row["status_pemblokiran_resmi"]})
     cadangan = db.scalar(select(TilikRecord).where(
         TilikRecord.status_investigasi == "kandidat_cadangan",
         TilikRecord.status_review == "disetujui",

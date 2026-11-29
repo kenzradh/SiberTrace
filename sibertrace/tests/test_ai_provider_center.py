@@ -361,6 +361,53 @@ def test_provider_connection_maps_transport_error(app_env, monkeypatch):
     assert "sk-secret" not in response.text
 
 
+def test_ai_provider_egress_rejects_dns_rebinding_between_guard_and_connect(monkeypatch):
+    from sibertrace import ai_providers
+
+    class StreamResponse:
+        status_code = 200
+        headers = {}
+
+        def iter_bytes(self):
+            yield b'{"models": []}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def stream(self, method, url, **kwargs):
+            return StreamResponse()
+
+    def resolve(*args, **kwargs):
+        return [(2, 1, 6, "", (resolve.current_ip, 0))]
+
+    resolve.current_ip = "93.184.216.34"
+    monkeypatch.setattr(ai_providers.socket, "getaddrinfo", resolve)
+    assert ai_providers.egress_guard("https://rebind.example/v1",
+                                     allow_loopback=False)
+
+    def request(*args, **kwargs):
+        resolve.current_ip = "127.0.0.1"
+        return Client(**kwargs)
+
+    monkeypatch.setattr("httpx.Client", request)
+    ai_providers._request_json("https://rebind.example/v1/models",
+                               headers={}, timeout=1)
+    assert resolve.current_ip == "127.0.0.1"
+
+
 def test_unreadable_key_degrades_without_crash(app_env, monkeypatch):
     from sibertrace import ai_providers
     from sibertrace.ai_secrets import SecretStoreError

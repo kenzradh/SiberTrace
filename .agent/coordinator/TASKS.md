@@ -1,6 +1,7 @@
-# Tugas dual agent
+# Tugas koordinasi SiberTrace
 
-Baseline: `5ad579b`, default simulasi; jaringan investigasi dan AI aplikasi tetap nonaktif.
+Baseline RV-007: `06131d8d507c98f01d2b5955a985a849fdb65495`; current branch `agent-01/rv007`.
+Default simulasi; jaringan investigasi dan AI aplikasi tetap nonaktif.
 
 | ID | Pemilik | Tujuan | Status |
 |---|---|---|---|
@@ -15,5 +16,11 @@ Baseline: `5ad579b`, default simulasi; jaringan investigasi dan AI aplikasi teta
 | RV-004 | Agent 02 | Review statis diff PR-005 | Completed |
 | RV-001 | Agent 02 | Review diff backup dan F-1/F-2 sebelum integrasi | Completed |
 | IN-001 | Agent 01 | Review temuan, tes gabungan, dokumentasi, push | Pending |
+| RV-007-01 | Agent 01 | ST-009..ST-011: official-block semantics, evidence integrity, operation failure state | Review Required |
+| RV-007-02 | Agent 03 | Independent review/reproduction of RV-007-01 after handoff | PASS — source review (follow-up findings closed) |
+| RV-007-03 | Agent 02 | Inventory/profile benchmark and Rust preparation only; no production edits | Assigned — confirmation pending |
+| RV-007-04 | Agent 04 | Inventory scheduler and propose Go IPC contract; isolated prototype only | Assigned — confirmation pending |
 
 Status sah: Pending, Assigned, In Progress, Blocked, Review Required, Testing, Verified, Completed, Rejected.
+
+RV-007-03/04 inventory requests were dispatched by coordinator; no recipient acceptance or result/handoff is recorded yet. Agent 03 source review results recorded in `.agent/coordinator/HANDOFF.md`; it did not execute tests. Existing branch/worktree is not acceptance evidence. See `.agent/coordinator/OWNERSHIP.md`, `INTERFACES.md`, and `HANDOFF.md`.

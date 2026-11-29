@@ -321,6 +321,8 @@ def _process(db: Session, settings, run: RintisRun, adapter: DomainAdapter,
         offset = 0
     window = seeds[offset:]
     limit = params.get("max")
+    if type(limit) is int and limit == 0:
+        window = []
     if type(limit) is int and limit > 0:
         window = window[:limit]
     if run.cursor < offset:

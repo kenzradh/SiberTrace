@@ -119,12 +119,13 @@ def analyze_candidate(db: Session, cand: Candidate, user_id: int | None = None,
         digest = hashlib.sha256(payload.encode()).hexdigest()
         old = db.scalar(select(Evidence).where(
             Evidence.candidate_id == cand.id, Evidence.jenis == "mata",
-            Evidence.hash_sha256 == digest))
+            Evidence.hash_sha256 == digest,
+            Evidence.konten_text == payload))
         if old is None:
             db.add(Evidence(
                 candidate_id=cand.id, jenis="mata",
                 judul=("Analisis visual: " + data["judul"])[:200],
-                konten_text=payload[:12000], hash_sha256=digest,
+                konten_text=payload, hash_sha256=digest,
                 sumber=cand.url_normatif, metode="analisis_html_lokal",
                 catatan="sidik visual struktural; bukan OCR piksel"))
         audit_fn(db, "mata", "analisis_visual", subjek=f"cand#{cand.id}",

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from sibertrace import lacak, pantau, rintis, tilik
 from sibertrace.config import Settings
@@ -96,6 +96,19 @@ def test_rintis_menemukan_domain_dan_provenance(env):
         # Domain discovery bukan sekadar rekaman Tilik: bank kandidat ikut bertambah.
         assert db.scalar(select(Candidate.id).where(
             Candidate.host == "rintis-slot-baru-simulasi.co.id")) is not None
+
+
+def test_rintis_max_nol_tidak_memproses_dataset(env):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        result = rintis.start_run(db, settings, "fixture_domain",
+                                  params={"max": 0}, queue=False)
+        assert result["status"] == "selesai"
+        assert result["total"] == 8
+        assert result["cursor"] == 0
+        assert result["diterima"] == result["ditolak"] == result["duplikat"] == 0
+        assert result["candidate_ids"] == []
+        assert db.scalar(select(rintis.RintisDomain.id)) is None
 
 
 def test_rintis_sumber_publik_terkunci_dan_path_dibatasi(env):
@@ -187,8 +200,9 @@ def test_lacak_skor_terpisah_dan_jaring_berbukti(env):
                                   value='{"registrant_org": "%s"}' % org,
                                   sumber="uji", terverifikasi=True))
         db.add(TilikOfficialCheck(candidate_id=blocked.id, url=blocked.url_asli,
-                                  status_verifikasi_resmi="ditolak",
+                                  status_verifikasi_resmi="valid",
                                   status_duplikasi_global="tidak_duplikat",
+                                  status_pemblokiran_resmi="diblokir",
                                   sumber="panitia-uji", external_ref="lacak-1"))
         db.commit()
 
@@ -229,8 +243,9 @@ def test_lacak_review_direset_saat_bukti_berubah_dan_relasi_usang(env):
             db, "lacak-review-baru.id", text=text, title_hash="judul-review",
             fingerprint=tilik.content_fingerprint(text))
         db.add(TilikOfficialCheck(candidate_id=blocked.id, url=blocked.url_asli,
-                                  status_verifikasi_resmi="ditolak",
+                                  status_verifikasi_resmi="valid",
                                   status_duplikasi_global="tidak_duplikat",
+                                  status_pemblokiran_resmi="diblokir",
                                   sumber="panitia-uji", external_ref="review-1"))
         db.commit()
 
@@ -269,8 +284,9 @@ def test_lacak_analisis_memakai_batch_keyset(env, monkeypatch):
     with app.state.session_factory() as db:
         blocked, _ = _add_candidate(db, "lacak-batch-asli.com")
         db.add(TilikOfficialCheck(candidate_id=blocked.id, url=blocked.url_asli,
-                                  status_verifikasi_resmi="ditolak",
+                                  status_verifikasi_resmi="valid",
                                   status_duplikasi_global="tidak_duplikat",
+                                  status_pemblokiran_resmi="diblokir",
                                   sumber="panitia-uji", external_ref="batch-1"))
         for i in range(4):
             _add_candidate(db, f"lacak-batch-{i}.id")
@@ -291,6 +307,89 @@ def test_lacak_analisis_memakai_batch_keyset(env, monkeypatch):
         assert calls[1:].count(2) >= 2
 
 
+def test_lacak_penolakan_kompetisi_tidak_dihitung_sebagai_blokir_resmi(env):
+    _, app, _ = env
+    with app.state.session_factory() as db:
+        rejected, _ = _add_candidate(db, "rv007-rejected.id")
+        duplicate, _ = _add_candidate(db, "rv007-duplicate.id")
+        blocked, _ = _add_candidate(db, "rv007-blocked.id")
+        for cand, verification, duplication, ref in (
+                (rejected, "ditolak", "tidak_duplikat", "rejected"),
+                (duplicate, "valid", "duplikat", "duplicate")):
+            db.add(TilikOfficialCheck(
+                candidate_id=cand.id, url=cand.url_asli,
+                status_verifikasi_resmi=verification,
+                status_duplikasi_global=duplication,
+                status_pemblokiran_resmi="belum_diketahui",
+                sumber="fixture",
+                external_ref=f"rv007-{ref}"))
+        db.add(TilikOfficialCheck(
+            candidate_id=blocked.id, url=blocked.url_asli,
+            status_verifikasi_resmi="valid",
+            status_duplikasi_global="tidak_duplikat",
+            status_pemblokiran_resmi="diblokir", sumber="fixture",
+            external_ref="rv007-blocked"))
+        db.commit()
+        ids = lacak.blocked_ids(db)
+        assert rejected.id not in ids
+        assert duplicate.id not in ids
+        assert blocked.id in ids
+        assert blocked not in [rejected, duplicate]
+
+
+def test_pantau_memisahkan_penolakan_duplikasi_dan_blokir(env):
+    _, app, _ = env
+    with app.state.session_factory() as db:
+        rejected, _ = _add_candidate(db, "rv007-pantau-rejected.id")
+        duplicate, _ = _add_candidate(db, "rv007-pantau-duplicate.id")
+        blocked, _ = _add_candidate(db, "rv007-pantau-blocked.id")
+        for candidate, verification, duplication, block, ref in (
+                (rejected, "ditolak", "tidak_duplikat", "belum_diketahui", "reject"),
+                (duplicate, "valid", "duplikat", "belum_diketahui", "duplicate"),
+                (blocked, "valid", "tidak_duplikat", "diblokir", "block")):
+            db.add(TilikOfficialCheck(
+                candidate_id=candidate.id, url=candidate.url_asli,
+                status_verifikasi_resmi=verification,
+                status_duplikasi_global=duplication,
+                status_pemblokiran_resmi=block,
+                sumber="fixture",
+                external_ref=f"rv007-pantau-{ref}"))
+        db.commit()
+        assert pantau.official_block_status(db, rejected.id) == "belum_diketahui"
+        assert pantau.official_block_status(db, duplicate.id) == "belum_diketahui"
+        assert pantau.official_block_status(db, blocked.id) == "diblokir"
+
+
+def test_pantau_dan_lacak_memakai_pemblokiran_eksplisit_terbaru(env):
+    _, app, _ = env
+    with app.state.session_factory() as db:
+        candidate, _ = _add_candidate(db, "rv007-block-status-sequence.id")
+        for index, status in enumerate(("diblokir", "tidak_diblokir",
+                                        "belum_diketahui")):
+            db.add(TilikOfficialCheck(
+                candidate_id=candidate.id, url=candidate.url_asli,
+                status_verifikasi_resmi="ditolak",
+                status_duplikasi_global="duplikat",
+                status_pemblokiran_resmi=status,
+                sumber="fixture", external_ref=f"rv007-sequence-{index}"))
+        db.commit()
+        assert candidate.id not in lacak.blocked_ids(db)
+        assert pantau.official_block_status(db, candidate.id) == "tidak_diblokir"
+
+
+def test_tilik_id_saja_resolve_ke_kandidat_dan_blokir_terbaru(env):
+    _, app, _ = env
+    with app.state.session_factory() as db:
+        candidate, record = _add_candidate(db, "rv007-tilik-id-only.id")
+        db.add(TilikOfficialCheck(
+            tilik_id=record.id, url=candidate.url_asli,
+            status_pemblokiran_resmi="diblokir", sumber="fixture",
+            external_ref="rv007-tilik-only"))
+        db.commit()
+        assert candidate.id in lacak.blocked_ids(db)
+        assert pantau.official_block_status(db, candidate.id) == "diblokir"
+
+
 def test_pantau_host_only_mengikat_kandidat_yang_sudah_ada(env):
     settings, app, _ = env
     with app.state.session_factory() as db:
@@ -302,6 +401,7 @@ def test_pantau_host_only_mengikat_kandidat_yang_sudah_ada(env):
         assert watch.target_type == "kandidat"
         db.add(TilikOfficialCheck(candidate_id=cand.id, url=cand.url_asli,
                                   status_verifikasi_resmi="ditolak",
+                                  status_pemblokiran_resmi="diblokir",
                                   status_duplikasi_global="tidak_duplikat",
                                   sumber="panitia-uji", external_ref="host-1"))
         db.commit()
@@ -331,6 +431,7 @@ def test_pantau_jadwal_notifikasi_pause_arsip_dan_audit(env):
 
         db.add(TilikOfficialCheck(candidate_id=cand.id, url=cand.url_asli,
                                   status_verifikasi_resmi="ditolak",
+                                  status_pemblokiran_resmi="diblokir",
                                   status_duplikasi_global="tidak_duplikat",
                                   sumber="panitia-uji", external_ref="pantau-1"))
         db.commit()
@@ -425,6 +526,21 @@ def test_pantau_run_due_diklaim_atomik(env):
         assert watch.next_check_at > now
 
 
+def test_pantau_limit_nol_tidak_mengklaim_pemeriksaan(env):
+    settings, app, _ = env
+    with app.state.session_factory() as db:
+        cand, _ = _add_candidate(db, "pantau-limit-nol.id")
+        watch = pantau.create_watch(db, {"candidate_id": cand.id,
+                                         "interval_hours": 2}, settings)
+        before = watch.next_check_at
+        result = pantau.run_due(db, settings, limit=0)
+        db.refresh(watch)
+        assert result == {"diperiksa": 0, "gagal": 0, "terkunci": 0,
+                          "notifikasi": 0, "hasil": []}
+        assert watch.next_check_at == before
+        assert db.scalar(select(func.count(pantau.PantauCheck.id))) == 0
+
+
 def test_lacak_reset_review_hanya_saat_verdict_berubah(env):
     _, app, _ = env
     text = "slot gacor deposit minimum withdraw cepat bonus member baru"
@@ -441,8 +557,9 @@ def test_lacak_reset_review_hanya_saat_verdict_berubah(env):
                               value='{"registrant_org": "PT Review"}',
                               sumber="uji", terverifikasi=True))
         db.add(TilikOfficialCheck(candidate_id=blocked.id, url=blocked.url_asli,
-                                  status_verifikasi_resmi="ditolak",
+                                  status_verifikasi_resmi="valid",
                                   status_duplikasi_global="tidak_duplikat",
+                                  status_pemblokiran_resmi="diblokir",
                                   sumber="panitia-uji", external_ref="review-1"))
         db.commit()
 
@@ -597,6 +714,7 @@ def test_lacak_relasi_hilang_menjadi_usang(env):
                               sumber="uji", terverifikasi=True))
         check = TilikOfficialCheck(candidate_id=blocked.id, url=blocked.url_asli,
                                    status_verifikasi_resmi="ditolak",
+                                   status_pemblokiran_resmi="diblokir",
                                    status_duplikasi_global="tidak_duplikat",
                                    sumber="panitia-uji", external_ref="usang-1")
         db.add(check)

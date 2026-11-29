@@ -15,19 +15,19 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from . import mata
 from .models import (Candidate, Domain, DomainFact, Evidence, LacakEvidence,
-                     LacakRelation, Report, ReportItem, RiskScore, ScanResult,
+                     LacakRelation, Report, RiskScore, ScanResult,
                      TilikOfficialCheck, TilikRecord, utcnow)
 from .rekam import audit as audit_fn
 from .rintis import split_registrable
 from .tilik import content_fingerprint as simhash_text
 
 TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
-OFFICIAL_BLOCKED = ("ditolak", "duplikat")
+OFFICIAL_BLOCKED = "diblokir"
 
 SIGNAL_WEIGHTS = {
     "host_sama": 0.55,
@@ -134,19 +134,23 @@ class _Profile:
     evidence_refs: list[str] = field(default_factory=list)
 
 def blocked_ids(db: Session) -> set[int]:
+    candidate_id = func.coalesce(
+        TilikOfficialCheck.candidate_id, TilikRecord.candidate_id)
+    latest_explicit = select(
+        candidate_id.label("candidate_id"),
+        func.max(TilikOfficialCheck.id).label("check_id"),
+    ).outerjoin(TilikRecord, TilikRecord.id == TilikOfficialCheck.tilik_id).where(
+        TilikOfficialCheck.status_pemblokiran_resmi.in_(
+            ("diblokir", "tidak_diblokir"))
+    ).group_by(candidate_id).subquery()
     ids: set[int] = set()
-    for check in db.scalars(select(TilikOfficialCheck).where(or_(
-            TilikOfficialCheck.status_verifikasi_resmi.in_(OFFICIAL_BLOCKED),
-            TilikOfficialCheck.status_duplikasi_global == "duplikat"))).all():
-        if check.candidate_id is not None:
-            ids.add(check.candidate_id)
-        elif check.tilik_id is not None:
-            rec = db.get(TilikRecord, check.tilik_id)
-            if rec is not None:
-                ids.add(rec.candidate_id)
-    for item in db.scalars(select(ReportItem).where(
-            ReportItem.status_resmi.in_(OFFICIAL_BLOCKED))).all():
-        ids.add(item.candidate_id)
+    for check, resolved_candidate_id in db.execute(select(
+            TilikOfficialCheck,
+            latest_explicit.c.candidate_id).join(
+            latest_explicit, TilikOfficialCheck.id == latest_explicit.c.check_id)
+            .where(TilikOfficialCheck.status_pemblokiran_resmi == OFFICIAL_BLOCKED)).all():
+        if resolved_candidate_id is not None:
+            ids.add(resolved_candidate_id)
     return ids
 
 def _chunks(values: list, size: int = 500):

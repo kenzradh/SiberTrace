@@ -421,6 +421,8 @@ class TilikRecord(Base):
         String(32), default="belum_diperiksa", index=True)
     status_duplikasi_global: Mapped[str] = mapped_column(
         String(32), default="belum_diketahui", index=True)
+    status_pemblokiran_resmi: Mapped[str] = mapped_column(
+        String(24), default="belum_diketahui")
     status_verifikasi_resmi: Mapped[str] = mapped_column(
         String(32), default="belum_diketahui", index=True)
     status_review: Mapped[str] = mapped_column(String(32), default="belum_direview")
@@ -472,6 +474,8 @@ class TilikOfficialCheck(Base):
         String(32), default="belum_diketahui")
     status_verifikasi_resmi: Mapped[str] = mapped_column(
         String(32), default="belum_diketahui")
+    status_pemblokiran_resmi: Mapped[str] = mapped_column(
+        String(24), default="belum_diketahui")
     alasan: Mapped[str] = mapped_column(Text, default="")
     sumber: Mapped[str] = mapped_column(String(256), default="")
     sumber_jenis: Mapped[str] = mapped_column(String(16), default="manual")

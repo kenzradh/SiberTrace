@@ -166,6 +166,8 @@ def run_cycle(db: Session, settings, operation_id: int,
     if op.status in ("selesai", "dihentikan"):
         raise OperationError("operasi sudah berhenti")
     op.status = "berjalan"
+    op.error = None
+    op.finished_at = None
     if op.started_at is None:
         op.started_at = utcnow()
     config = _json(op.config, {})
@@ -203,6 +205,19 @@ def run_cycle(db: Session, settings, operation_id: int,
                 params={"max": limits["max_rintis_per_siklus"],
                         "offset": int(checkpoint.get("rintis_terakhir", 0))},
                 user_id=user_id, queue=False)
+            if hasil.get("status") == "dijeda":
+                checkpoint["rintis_terakhir"] = int(hasil.get("cursor", 0))
+                save_progress()
+                op.status = "dijeda"
+                _event(db, op, "rintis", "dijeda", hasil)
+                db.commit()
+                return _finish_pause(db, op, stats)
+            if hasil.get("status") != "selesai":
+                status = hasil.get("status", "gagal")
+                _event(db, op, "rintis", status, hasil)
+                db.commit()
+                raise OperationError(
+                    f"Rintis gagal: {hasil.get('error') or status}")
             checkpoint["rintis_terakhir"] = int(hasil.get("cursor", 0))
             stats["rintis_diterima"] += int(hasil.get("diterima", 0))
             _event(db, op, "rintis", "selesai", hasil)

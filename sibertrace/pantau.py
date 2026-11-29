@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from . import mode_lock
 from .models import (Candidate, Evidence, PantauCase, PantauCheck,
                      PantauNotification, PantauWatch, ScanResult,
-                     TilikOfficialCheck, utcnow)
+                     TilikOfficialCheck, TilikRecord, utcnow)
 from .rekam import audit as audit_fn
 from .rintis import filter_domain
 
@@ -35,16 +35,20 @@ def _json(raw: str | None, default):
 def official_block_status(db: Session, candidate_id: int | None) -> str:
     if candidate_id is None:
         return "belum_diketahui"
-    row = db.scalar(select(TilikOfficialCheck).where(
-        TilikOfficialCheck.candidate_id == candidate_id)
+    row = db.scalar(select(TilikOfficialCheck).outerjoin(
+        TilikRecord, TilikRecord.id == TilikOfficialCheck.tilik_id).where(
+        func.coalesce(TilikOfficialCheck.candidate_id,
+                      TilikRecord.candidate_id) == candidate_id,
+        TilikOfficialCheck.status_pemblokiran_resmi.in_(
+            ("diblokir", "tidak_diblokir")))
         .order_by(TilikOfficialCheck.id.desc()))
     if row is None:
         return "belum_diketahui"
-    if row.status_verifikasi_resmi == "ditolak" or row.status_duplikasi_global == "duplikat":
+    if row.status_pemblokiran_resmi == "diblokir":
         return "diblokir"
-    if row.status_verifikasi_resmi == "valid":
-        return "valid"
-    return row.status_verifikasi_resmi or "belum_diketahui"
+    if row.status_pemblokiran_resmi == "tidak_diblokir":
+        return "tidak_diblokir"
+    return row.status_pemblokiran_resmi
 
 def _latest_risk(db: Session, cid: int) -> float:
     from .models import RiskScore
@@ -355,11 +359,14 @@ def _fail_watch(db: Session, watch_id: int, error: Exception,
 
 def run_due(db: Session, settings, user_id: int | None = None,
             limit: int = 50) -> dict:
+    if type(limit) is not int or limit <= 0:
+        return {"diperiksa": 0, "gagal": 0, "terkunci": 0,
+                "notifikasi": 0, "hasil": []}
     now = utcnow()
     rows = db.scalars(select(PantauWatch).where(
         PantauWatch.status == "aktif",
         (PantauWatch.next_check_at.is_(None)) | (PantauWatch.next_check_at <= now))
-        .order_by(PantauWatch.next_check_at, PantauWatch.id).limit(max(1, min(500, limit)))
+        .order_by(PantauWatch.next_check_at, PantauWatch.id).limit(min(500, limit))
     ).all()
     before = db.scalar(select(func.count(PantauNotification.id))) or 0
     hasil = []
